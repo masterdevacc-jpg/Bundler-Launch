@@ -33,7 +33,7 @@ Set these only in the server environment, never in `simple-launch.html`:
 | `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` | Launch/failure Telegram alerts |
 | `DATABASE_URL` | PostgreSQL launch mirroring |
 
-Meteora DBC additionally needs a verified launch transaction/account layout. Uniswap V4 needs Ethereum RPC credentials and an approved launch contract. Husher's aged-wallet marketplace needs a marketplace API; none is listed in the public Swagger reference.
+Meteora DBC uses the verified SDK config-and-pool transaction builder. Uniswap V4 needs `EVM_RPC_URL` plus the approved contract address, ABI, function, and arguments for each transaction. Husher's aged-wallet marketplace needs a marketplace API; none is listed in the public Swagger reference.
 
 ## Verification
 

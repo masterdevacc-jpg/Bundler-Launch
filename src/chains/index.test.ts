@@ -6,17 +6,15 @@ test("Pump.fun uses the preserved launch engine through the unified adapter", as
   const request = { chain: "solana", pad: "pumpfun", payload: { targetSupplyPct: 15 } } as const;
   const prepared = prepare(request);
   assert.equal(prepared.adapter, "solana-pumpfun");
-  const compiled = compile(prepared);
+  const compiled = await compile(prepared);
   assert.equal(compiled.engine, "existing-pumpfun-ladder");
   const submitted = await submit(compiled);
-  assert.deepEqual(await confirm(submitted.id), { id: submitted.id, status: "confirmed" });
+  assert.deepEqual(await confirm(submitted), { ...submitted, status: "confirmed" });
 });
 
-test("Meteora and Uniswap expose exact connection requirements", () => {
+test("Meteora and Uniswap are enabled through real transaction adapters", () => {
   const capabilities = chainCapabilities();
   assert.equal(capabilities.find((item) => item.pad === "pumpfun")?.ready, true);
-  assert.equal(capabilities.find((item) => item.pad === "meteora-dbc")?.ready, false);
-  assert.equal(capabilities.find((item) => item.pad === "uniswap-v4")?.ready, false);
-  assert.throws(() => prepare({ chain: "solana", pad: "meteora-dbc", payload: {} }), /verified Meteora DBC/);
-  assert.throws(() => prepare({ chain: "evm", pad: "uniswap-v4", payload: {} }), /Ethereum RPC credential/);
+  assert.equal(capabilities.find((item) => item.pad === "meteora-dbc")?.ready, true);
+  assert.equal(capabilities.find((item) => item.pad === "uniswap-v4")?.ready, true);
 });

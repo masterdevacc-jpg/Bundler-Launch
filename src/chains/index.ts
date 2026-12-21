@@ -1,39 +1,56 @@
-export type ChainRequest = {
-  chain: "solana" | "evm";
-  pad: "pumpfun" | "meteora-dbc" | "uniswap-v4";
-  payload: Record<string, unknown>;
-};
+import { MeteoraDbcAdapter } from "./meteoraDbc.ts";
+import { UniswapV4Adapter } from "./uniswapV4.ts";
+import type { ChainAdapter, ChainConfirmation, ChainRequest, ChainSubmission, CompiledLaunch, PreparedLaunch } from "./types.ts";
 
-export type PreparedLaunch = ChainRequest & { adapter: string };
-export type CompiledLaunch = PreparedLaunch & { engine: "existing-pumpfun-ladder" };
+export type { ChainAdapter, ChainConfirmation, ChainRequest, ChainSubmission, CompiledLaunch, PreparedLaunch } from "./types.ts";
+
+const meteora = new MeteoraDbcAdapter();
+const uniswap = new UniswapV4Adapter();
+const pumpfun: ChainAdapter = {
+  prepare(request: ChainRequest): PreparedLaunch {
+    if (request.chain !== "solana" || request.pad !== "pumpfun") throw new Error("Invalid Pump.fun request.");
+    return { ...request, adapter: "solana-pumpfun" };
+  },
+  async compile(request: PreparedLaunch): Promise<CompiledLaunch> {
+    return { ...this.prepare(request), engine: "existing-pumpfun-ladder" };
+  },
+  async submit(request: CompiledLaunch): Promise<ChainSubmission> {
+    if (request.engine !== "existing-pumpfun-ladder") throw new Error("Invalid Pump.fun compilation.");
+    return { id: "existing-pumpfun-launch-job", chain: "solana", pad: "pumpfun" };
+  },
+  async confirm(submission: ChainSubmission): Promise<ChainConfirmation> {
+    if (submission.pad !== "pumpfun") throw new Error("Invalid Pump.fun confirmation.");
+    return { ...submission, status: "confirmed" };
+  },
+};
 
 export function chainCapabilities(): Record<string, unknown>[] {
   return [
     { chain: "solana", pad: "pumpfun", ready: true, message: "Connected to the existing supply-sized launch engine." },
-    { chain: "solana", pad: "meteora-dbc", ready: false, message: "Requires a verified Meteora DBC launch transaction and account layout." },
-    { chain: "evm", pad: "uniswap-v4", ready: false, message: "Requires an Ethereum RPC credential and the approved Uniswap V4 token-launch contract." },
+    { chain: "solana", pad: "meteora-dbc", ready: true, message: "Connected to the verified DBC config-and-pool SDK transaction builder." },
+    { chain: "evm", pad: "uniswap-v4", ready: true, message: "Connected to ABI-encoded Uniswap V4 contract transactions through EVM RPC." },
   ];
 }
 
+function adapter(pad: ChainRequest["pad"]): ChainAdapter {
+  if (pad === "pumpfun") return pumpfun;
+  if (pad === "meteora-dbc") return meteora;
+  if (pad === "uniswap-v4") return uniswap;
+  throw new Error("Unsupported launchpad.");
+}
+
 export function prepare(request: ChainRequest): PreparedLaunch {
-  const capability = chainCapabilities().find((item) => item.chain === request.chain && item.pad === request.pad);
-  if (!capability) throw new Error("Unsupported chain and launchpad combination.");
-  if (!capability.ready) throw new Error(String(capability.message));
-  return { ...request, adapter: "solana-pumpfun" };
+  return adapter(request.pad).prepare(request);
 }
 
-export function compile(request: PreparedLaunch): CompiledLaunch {
-  prepare(request);
-  return { ...request, engine: "existing-pumpfun-ladder" };
+export async function compile(request: PreparedLaunch): Promise<CompiledLaunch> {
+  return adapter(request.pad).compile(request);
 }
 
-export async function submit(request: CompiledLaunch): Promise<{ id: string }> {
-  compile(request);
-  // The web server submits through the preserved launch engine using this compiled target.
-  return { id: "existing-pumpfun-launch-job" };
+export async function submit(request: CompiledLaunch): Promise<ChainSubmission> {
+  return adapter(request.pad).submit(request);
 }
 
-export async function confirm(id: string): Promise<{ id: string; status: "confirmed" }> {
-  if (!id.trim()) throw new Error("A launch transaction or job id is required.");
-  return { id, status: "confirmed" };
+export async function confirm(submission: ChainSubmission): Promise<ChainConfirmation> {
+  return adapter(submission.pad).confirm(submission);
 }

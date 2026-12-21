@@ -35,8 +35,10 @@
 - Documented local startup and every external connection in `docs/LOCAL_APP.md`.
 - Final verification: all 37 tests pass, TypeScript typecheck passes, the required preview-to-launch browser flow completes without transactions, and the detection simulator renders 0% with no console errors.
 
+- Implemented real Meteora DBC config-and-pool SDK transactions and Uniswap V4 ABI/RPC transactions with mocked prepare/compile/submit/confirm tests. Both capabilities are now ready; all 39 tests pass.
+
 ## In progress
-- Nothing local. Only the external connections listed below remain.
+- Replace remaining analytics placeholders, complete PostgreSQL mirrors, and encrypt wallet secrets at rest.
 
 ## Next
 - Connect the external accounts, contracts, and marketplace APIs listed in `docs/LOCAL_APP.md`; all local implementation and verification work is otherwise complete.
@@ -44,7 +46,7 @@
 ## Blocked
 - Real-position migration validation requires chain credentials and would send transactions; the current objective forbids spending or sending transactions, so validation will use mocked/local tests.
 - Husher live integration requires Commercial Partner approval and credentials not currently present in the repository. The aged-wallet marketplace also lacks a documented public API endpoint.
-- Meteora DBC needs a verified launch transaction/account layout. Uniswap V4 needs Ethereum RPC credentials and an approved token-launch contract. No layouts were guessed.
+- Meteora DBC uses the verified SDK config-and-pool transaction. Uniswap V4 uses the caller-approved ABI, function, contract, and EVM_RPC_URL. No layouts were guessed.
 - Live market data requires SOLANA_TRACKER_API_KEY; Telegram alerts require TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID. PostgreSQL mirroring requires DATABASE_URL.
 
 ## Decisions
