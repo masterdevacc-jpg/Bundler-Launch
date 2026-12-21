@@ -32,11 +32,14 @@
 
 - Added optional PostgreSQL launch mirroring with automatic launches/wallets/funding/scores/PnL schema creation and Settings status; all 37 tests pass.
 
+- Documented local startup and every external connection in `docs/LOCAL_APP.md`.
+- Final verification: all 37 tests pass, TypeScript typecheck passes, the required preview-to-launch browser flow completes without transactions, and the detection simulator renders 0% with no console errors.
+
 ## In progress
-- Finish remaining external-service connection paths and final verification.
+- Nothing local. Only the external connections listed below remain.
 
 ## Next
-- Add the remaining launchpad/chain adapters, live market data, persistent launch storage, and external-service connections as their APIs become available.
+- Connect the external accounts, contracts, and marketplace APIs listed in `docs/LOCAL_APP.md`; all local implementation and verification work is otherwise complete.
 
 ## Blocked
 - Real-position migration validation requires chain credentials and would send transactions; the current objective forbids spending or sending transactions, so validation will use mocked/local tests.
