@@ -10,16 +10,18 @@
 - Connected Simple Launch to a server-only launch API with per-launch configs, safe style mapping, unique metadata, persistent job status, final scanner checks, and plain-English errors.
 - Verified the full browser launch flow with zero console errors and no transactions; all 16 tests and TypeScript typecheck pass.
 
+- Validated Husher's Commercial/Partner requirements and exact Swagger endpoints; added private funding, multi-wallet distribution, and manual Batch & Collect adapters with contract tests.
+- Documented that Husher's aged-wallet marketplace has no public API endpoint; it fails closed pending external access.
+
 ## In progress
-- Add Husher funding, marketplace, distribution, and collection adapters after validating available partner terms.
+- Add AutoBuy/AutoSell, volume controls, Sniper Guard, and the proprietary wallet warmer.
 
 ## Next
-- Add AutoBuy/AutoSell, volume controls, Sniper Guard, and the proprietary wallet warmer.
 - Expand remaining product surfaces after the paths above pass.
 
 ## Blocked
 - Real-position migration validation requires chain credentials and would send transactions; the current objective forbids spending or sending transactions, so validation will use mocked/local tests.
-- Husher live integration requires Commercial Partner approval and credentials not currently present in the repository.
+- Husher live integration requires Commercial Partner approval and credentials not currently present in the repository. The aged-wallet marketplace also lacks a documented public API endpoint.
 
 ## Decisions
 - Kept the existing launch engine unchanged.
