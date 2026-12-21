@@ -28,8 +28,10 @@
 
 - Added the pre-launch shadow-ladder API and required cost/ownership preview in the review UI using the existing planner; all 34 tests pass.
 
+- Added the unified chain/pad adapter seam and Settings capability status. Pump.fun uses the preserved engine; Meteora DBC and Uniswap V4 report their exact external requirements; all 36 tests pass.
+
 ## In progress
-- Expand remaining chain/pad adapters and infrastructure surfaces.
+- Finish remaining persistent infrastructure and external-service connection paths.
 
 ## Next
 - Add the remaining launchpad/chain adapters, live market data, persistent launch storage, and external-service connections as their APIs become available.
@@ -37,6 +39,8 @@
 ## Blocked
 - Real-position migration validation requires chain credentials and would send transactions; the current objective forbids spending or sending transactions, so validation will use mocked/local tests.
 - Husher live integration requires Commercial Partner approval and credentials not currently present in the repository. The aged-wallet marketplace also lacks a documented public API endpoint.
+- Meteora DBC needs a verified launch transaction/account layout. Uniswap V4 needs Ethereum RPC credentials and an approved token-launch contract. No layouts were guessed.
+- Live market data requires SOLANA_TRACKER_API_KEY; Telegram alerts require TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID.
 
 ## Decisions
 - Kept the existing launch engine unchanged.
