@@ -8,6 +8,9 @@ import { assertDetectorReadable, readDetector, type DetectorReading } from "../d
 import { buildLaunchConfig, parseSimpleLaunchInput, type SimpleLaunchInput } from "./launchConfig.ts";
 import { husherStatus } from "../integrations/husher.ts";
 import { main as processWarmQueue, warmQueueStatus } from "../funding/warm.ts";
+import { parseAutomationConfig } from "../automation/policy.ts";
+import { createAutomation, listAutomations, mutateAutomation } from "../automation/store.ts";
+import { runDueAutomations } from "../automation/engine.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const HTML_PATH = resolve(ROOT, "simple-launch.html");
@@ -223,6 +226,25 @@ export function createWebServer(): ReturnType<typeof createServer> {
         sendJson(response, 200, { warmer: warmQueueStatus(), simulated: process.env.WEB_SIMULATION === "1" });
         return;
       }
+      if (request.method === "GET" && url.pathname === "/api/automations") {
+        sendJson(response, 200, { automations: listAutomations() });
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/automations") {
+        const job = createAutomation(parseAutomationConfig(await readBody(request)));
+        sendJson(response, 202, job);
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/automations/run") {
+        await runDueAutomations();
+        sendJson(response, 200, { automations: listAutomations() });
+        return;
+      }
+      const automationMatch = /^\/api\/automations\/([0-9a-f-]{36})\/(pause|resume|cancel)$/.exec(url.pathname);
+      if (request.method === "POST" && automationMatch) {
+        sendJson(response, 200, mutateAutomation(automationMatch[1], automationMatch[2] as "pause" | "resume" | "cancel"));
+        return;
+      }
       if (request.method === "POST" && url.pathname === "/api/launches") {
         const input = parseSimpleLaunchInput(await readBody(request));
         const job = startLaunch(input);
@@ -259,6 +281,8 @@ export function main(): void {
   server.listen(port, "127.0.0.1", () => {
     console.log(`Simple Launch is available at http://localhost:${port}/simple-launch.html`);
   });
+  const scheduler = setInterval(() => { void runDueAutomations(); }, 5_000);
+  scheduler.unref();
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {

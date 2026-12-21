@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync, rmSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { Keypair } from "@solana/web3.js";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
@@ -10,7 +12,10 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 test("web API starts a configured launch and reports completion without transactions", async (t) => {
   const previousSimulation = process.env.WEB_SIMULATION;
+  const previousAutomationState = process.env.AUTOMATION_STATE;
+  const automationDirectory = mkdtempSync(join(tmpdir(), "bundler-web-automation-"));
   process.env.WEB_SIMULATION = "1";
+  process.env.AUTOMATION_STATE = join(automationDirectory, "automations.json");
   const server = createWebServer();
   await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
   const address = server.address();
@@ -22,6 +27,8 @@ test("web API starts a configured launch and reports completion without transact
     await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
     if (previousSimulation === undefined) delete process.env.WEB_SIMULATION;
     else process.env.WEB_SIMULATION = previousSimulation;
+    if (previousAutomationState === undefined) delete process.env.AUTOMATION_STATE;
+    else process.env.AUTOMATION_STATE = previousAutomationState;
     if (jobId) rmSync(resolve(ROOT, "state", "web-launches", jobId), { recursive: true, force: true });
   });
 
@@ -37,6 +44,16 @@ test("web API starts a configured launch and reports completion without transact
   const page = await fetch(`${base}/simple-launch.html`);
   assert.equal(page.status, 200);
   assert.match(await page.text(), /<title>Simple Launch<\/title>/);
+
+  const automation = await fetch(`${base}/api/automations`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ kind: "autoBuy", mint: Keypair.generate().publicKey.toBase58() }),
+  });
+  assert.equal(automation.status, 202);
+  const automationRun = await fetch(`${base}/api/automations/run`, { method: "POST" });
+  assert.equal(automationRun.status, 200);
+  assert.equal((await automationRun.json()).automations[0].status, "complete");
 
   const invalid = await fetch(`${base}/api/launches`, {
     method: "POST",

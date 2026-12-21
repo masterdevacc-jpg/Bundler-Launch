@@ -14,11 +14,13 @@
 - Documented that Husher's aged-wallet marketplace has no public API endpoint; it fails closed pending external access.
 - Added proprietary warmer schedule tests, import-safe execution, queue status, and a server endpoint; all 21 tests pass.
 
+- Added persistent AutoBuy/AutoSell, alternating volume, and Sniper Guard jobs with DCA repeats, delays, expiry, market-cap controls, slippage, wallet rules, and pause/resume/cancel APIs; all 25 tests pass.
+
 ## In progress
-- Add AutoBuy/AutoSell, volume controls, and Sniper Guard with persistent automation APIs.
+- Build the complete product UI and connect workspace, wallet, analytics, integration, and automation surfaces.
 
 ## Next
-- Expand remaining product surfaces after the paths above pass.
+- Expand remaining chain/pad adapters and infrastructure surfaces after the UI paths pass.
 
 ## Blocked
 - Real-position migration validation requires chain credentials and would send transactions; the current objective forbids spending or sending transactions, so validation will use mocked/local tests.

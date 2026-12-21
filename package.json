@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/detector.test.ts src/migration/policy.test.ts src/migration/migrate.test.ts src/web/launchConfig.test.ts src/web/server.test.ts src/integrations/husher.test.ts src/funding/warm.test.ts",
+    "test": "tsx --test src/detector.test.ts src/migration/policy.test.ts src/migration/migrate.test.ts src/web/launchConfig.test.ts src/web/server.test.ts src/integrations/husher.test.ts src/funding/warm.test.ts src/automation/automation.test.ts",
     "web": "tsx src/web/server.ts",
     "wallet:gen": "tsx src/wallet/generate.ts",
     "dry:run": "tsx src/launchpads/pumpfun/dryRun.ts",
