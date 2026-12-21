@@ -11,9 +11,11 @@ import { main as processWarmQueue, warmQueueStatus } from "../funding/warm.ts";
 import { parseAutomationConfig } from "../automation/policy.ts";
 import { createAutomation, listAutomations, mutateAutomation } from "../automation/store.ts";
 import { runDueAutomations } from "../automation/engine.ts";
+import { automationAnalytics, walletAutomationPerformance } from "../automation/analytics.ts";
 import { createProductWallet, exportProductWallet, importProductWallet, listProductWallets, updateProductWallet } from "../wallet/registry.ts";
+import { readWalletPortfolio } from "../wallet/analytics.ts";
 import { simulateDetection } from "../detection/simulator.ts";
-import { readMarketSnapshot } from "../market/snapshot.ts";
+import { readHolderSnapshots, readMarketHistory, readMarketSnapshot } from "../market/snapshot.ts";
 import { exitConfigs } from "../trading/exit.ts";
 import { launchWallets } from "../funding/targets.ts";
 import { sendTelegramAlert, telegramStatus } from "../alerts/telegram.ts";
@@ -297,9 +299,15 @@ export function createWebServer(): ReturnType<typeof createServer> {
         sendJson(response, 200, {
           launches: listLaunchJobs().map(publicJob),
           automations: listAutomations(),
+          automationAnalytics: automationAnalytics(listAutomations()),
           wallets: listWallets(),
           integrations: { husher: husherStatus(), warmer: warmQueueStatus(), telegram: telegramStatus(), chains: chainCapabilities(), database: postgresStatus() },
         });
+        return;
+      }
+      const walletAnalyticsMatch = /^\/api\/wallets\/([1-9A-HJ-NP-Za-km-z]{32,44})\/analytics$/.exec(url.pathname);
+      if (request.method === "GET" && walletAnalyticsMatch) {
+        sendJson(response, 200, await readWalletPortfolio(walletAnalyticsMatch[1], listAutomations()));
         return;
       }
       if (request.method === "GET" && url.pathname === "/api/wallets") {
@@ -324,6 +332,11 @@ export function createWebServer(): ReturnType<typeof createServer> {
       if (request.method === "POST" && url.pathname === "/api/wallets/update") {
         const body = await readBody(request) as Record<string, unknown>;
         sendJson(response, 200, updateProductWallet(String(body.address ?? ""), body.name, body.group));
+        return;
+      }
+      const marketHistoryMatch = /^\/api\/market\/([1-9A-HJ-NP-Za-km-z]{32,44})\/(history|holders)$/.exec(url.pathname);
+      if (request.method === "GET" && marketHistoryMatch) {
+        sendJson(response, 200, marketHistoryMatch[2] === "history" ? await readMarketHistory(marketHistoryMatch[1]) : await readHolderSnapshots(marketHistoryMatch[1]));
         return;
       }
       const marketMatch = /^\/api\/market\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(url.pathname);

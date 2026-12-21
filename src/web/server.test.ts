@@ -52,6 +52,12 @@ test("web API starts a configured launch and reports completion without transact
   const market = await fetch(`${base}/api/market/${Keypair.generate().publicKey.toBase58()}`);
   assert.equal(market.status, 200);
   assert.equal((await market.json()).marketCapUsd, 100000);
+  const marketHistory = await fetch(`${base}/api/market/${Keypair.generate().publicKey.toBase58()}/history`);
+  assert.equal(marketHistory.status, 200);
+  assert.equal((await marketHistory.json()).length, 12);
+  const marketHolders = await fetch(`${base}/api/market/${Keypair.generate().publicKey.toBase58()}/holders`);
+  assert.equal(marketHolders.status, 200);
+  assert.equal((await marketHolders.json()).length, 2);
 
   const detection = await fetch(`${base}/api/detection`, {
     method: "POST",
@@ -70,6 +76,9 @@ test("web API starts a configured launch and reports completion without transact
   const wallet = await createdWallet.json();
   assert.equal(wallet.name, "UI wallet");
   assert.equal("secret" in wallet, false);
+  const walletAnalytics = await fetch(`${base}/api/wallets/${wallet.address}/analytics`);
+  assert.equal(walletAnalytics.status, 200);
+  assert.equal((await walletAnalytics.json()).solLamports, "0");
   const uiState = await fetch(`${base}/api/ui/state`);
   assert.equal(uiState.status, 200);
   assert.equal((await uiState.json()).wallets.length, 1);

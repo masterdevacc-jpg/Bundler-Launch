@@ -41,8 +41,10 @@
 
 - Completed optional PostgreSQL mirrors for wallets, funding events, scanner scores, and automation PnL in addition to launches; all 41 tests pass.
 
+- Replaced analytics placeholders with strategy/wallet/token metrics, recent activity, wallet portfolio/performance details, live price-history charts, and holder snapshots; all 43 tests and typecheck pass.
+
 ## In progress
-- Replace remaining wallet/market analytics placeholders with live or locally derived data.
+- Final full-spec browser and repository verification.
 
 ## Next
 - Connect the external accounts, contracts, and marketplace APIs listed in `docs/LOCAL_APP.md`; all local implementation and verification work is otherwise complete.

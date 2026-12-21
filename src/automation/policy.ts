@@ -31,6 +31,7 @@ export type AutomationJob = {
   errors: number;
   lastError: string | null;
   lastBundleId: string | null;
+  lastActionAt?: number;
 };
 
 function finiteNumber(value: unknown, fallback: number): number {

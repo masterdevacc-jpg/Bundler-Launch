@@ -162,6 +162,7 @@ export async function runDueAutomations(now = Date.now()): Promise<void> {
       }
       job.errors = 0;
       job.actions++;
+      job.lastActionAt = now;
       job.nextActionAt = now + job.config.intervalSeconds * 1_000;
       if (job.actions >= job.config.maxActions) job.status = "complete";
       saveAutomation(job);

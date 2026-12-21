@@ -1,6 +1,9 @@
 import "dotenv/config";
 import { PublicKey } from "@solana/web3.js";
 
+export type MarketHistoryPoint = { timestamp: number; priceUsd: number };
+export type HolderSnapshot = { address: string; percentage: number | null };
+
 export type MarketSnapshot = {
   mint: string;
   priceUsd: number | null;
@@ -52,4 +55,46 @@ export async function readMarketSnapshot(mint: string): Promise<MarketSnapshot> 
     bondingCurvePct: numeric(data.bondingCurveProgress ?? curve.progress ?? curve.percentage),
     source: "solana-tracker",
   };
+}
+
+export async function readMarketHistory(mint: string): Promise<MarketHistoryPoint[]> {
+  new PublicKey(mint);
+  if (process.env.WEB_SIMULATION === "1") {
+    return Array.from({ length: 12 }, (_, index) => ({ timestamp: index * 60_000, priceUsd: 0.001 + Math.sin(index / 2) * 0.0001 }));
+  }
+  const apiKey = process.env.SOLANA_TRACKER_API_KEY;
+  if (!apiKey) throw new Error("Market history requires SOLANA_TRACKER_API_KEY.");
+  const response = await fetch(`https://data.solanatracker.io/tokens/${encodeURIComponent(mint)}/price/history`, {
+    headers: { "x-api-key": apiKey },
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error(`Market history returned HTTP ${response.status}.`);
+  const data = await response.json() as unknown;
+  const root = record(data);
+  const rows = Array.isArray(data) ? data : [root.history, root.prices, root.data].find(Array.isArray) ?? [];
+  return rows.map((row) => {
+    const point = record(row);
+    const timestamp = numeric(point.timestamp ?? point.time ?? point.ts);
+    const priceUsd = numeric(point.priceUsd ?? point.price ?? point.close ?? point.value);
+    return timestamp !== null && priceUsd !== null ? { timestamp, priceUsd } : null;
+  }).filter((point): point is MarketHistoryPoint => point !== null);
+}
+
+export async function readHolderSnapshots(mint: string): Promise<HolderSnapshot[]> {
+  new PublicKey(mint);
+  if (process.env.WEB_SIMULATION === "1") return [{ address: "Simulated holder A", percentage: 8 }, { address: "Simulated holder B", percentage: 5 }];
+  const apiKey = process.env.DEFADE_API_KEY;
+  if (!apiKey) throw new Error("Holder data requires DEFADE_API_KEY.");
+  const response = await fetch(`https://api.defade.org/v1/holders/${encodeURIComponent(mint)}`, {
+    headers: { "x-api-key": apiKey },
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error(`Holder data returned HTTP ${response.status}.`);
+  const data = record(await response.json());
+  const rows = [data.holders, data.topHolders, data.data].find(Array.isArray) ?? [];
+  return rows.map((row) => {
+    const holder = record(row);
+    const address = holder.address ?? holder.owner ?? holder.wallet;
+    return typeof address === "string" ? { address, percentage: numeric(holder.percentage ?? holder.pct ?? holder.share) } : null;
+  }).filter((holder): holder is HolderSnapshot => holder !== null);
 }

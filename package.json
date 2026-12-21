@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/detector.test.ts src/migration/policy.test.ts src/migration/migrate.test.ts src/web/launchConfig.test.ts src/web/server.test.ts src/integrations/husher.test.ts src/funding/warm.test.ts src/automation/automation.test.ts src/wallet/registry.test.ts src/detection/simulator.test.ts src/market/snapshot.test.ts src/trading/exit.test.ts src/alerts/telegram.test.ts src/chains/index.test.ts src/chains/meteoraDbc.test.ts src/chains/uniswapV4.test.ts src/db/postgres.test.ts src/wallet/secrets.test.ts",
+    "test": "tsx --test src/detector.test.ts src/migration/policy.test.ts src/migration/migrate.test.ts src/web/launchConfig.test.ts src/web/server.test.ts src/integrations/husher.test.ts src/funding/warm.test.ts src/automation/automation.test.ts src/wallet/registry.test.ts src/detection/simulator.test.ts src/market/snapshot.test.ts src/trading/exit.test.ts src/alerts/telegram.test.ts src/chains/index.test.ts src/chains/meteoraDbc.test.ts src/chains/uniswapV4.test.ts src/db/postgres.test.ts src/wallet/secrets.test.ts src/automation/analytics.test.ts src/wallet/analytics.test.ts",
     "web": "tsx src/web/server.ts",
     "wallet:gen": "tsx src/wallet/generate.ts",
     "dry:run": "tsx src/launchpads/pumpfun/dryRun.ts",
