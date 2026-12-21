@@ -49,6 +49,14 @@ test("web API starts a configured launch and reports completion without transact
   assert.equal(page.status, 200);
   assert.match(await page.text(), /<title>Simple Launch<\/title>/);
 
+  const detection = await fetch(`${base}/api/detection`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ mint: Keypair.generate().publicKey.toBase58() }),
+  });
+  assert.equal(detection.status, 200);
+  assert.equal((await detection.json()).scorePct, 0);
+
   const createdWallet = await fetch(`${base}/api/wallets/create`, {
     method: "POST",
     headers: { "content-type": "application/json" },
