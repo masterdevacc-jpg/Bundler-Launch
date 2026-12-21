@@ -18,6 +18,7 @@ import { exitConfigs } from "../trading/exit.ts";
 import { launchWallets } from "../funding/targets.ts";
 import { sendTelegramAlert, telegramStatus } from "../alerts/telegram.ts";
 import { chainCapabilities } from "../chains/index.ts";
+import { postgresStatus, recordLaunchMirror } from "../db/postgres.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const HTML_PATH = resolve(ROOT, "simple-launch.html");
@@ -52,6 +53,7 @@ function saveJob(job: LaunchJob): void {
   job.updatedAt = new Date().toISOString();
   mkdirSync(dirname(jobPath(job.id)), { recursive: true });
   writeFileSync(jobPath(job.id), JSON.stringify(job, null, 2));
+  void recordLaunchMirror(job).catch(() => false);
 }
 
 function notifyJob(job: LaunchJob): void {
@@ -282,7 +284,7 @@ export function createWebServer(): ReturnType<typeof createServer> {
         return;
       }
       if (request.method === "GET" && url.pathname === "/api/integrations") {
-        sendJson(response, 200, { husher: husherStatus(), warmer: warmQueueStatus(), telegram: telegramStatus(), chains: chainCapabilities() });
+        sendJson(response, 200, { husher: husherStatus(), warmer: warmQueueStatus(), telegram: telegramStatus(), chains: chainCapabilities(), database: postgresStatus() });
         return;
       }
       if (request.method === "POST" && url.pathname === "/api/warmer") {
@@ -295,7 +297,7 @@ export function createWebServer(): ReturnType<typeof createServer> {
           launches: listLaunchJobs().map(publicJob),
           automations: listAutomations(),
           wallets: listWallets(),
-          integrations: { husher: husherStatus(), warmer: warmQueueStatus(), telegram: telegramStatus(), chains: chainCapabilities() },
+          integrations: { husher: husherStatus(), warmer: warmQueueStatus(), telegram: telegramStatus(), chains: chainCapabilities(), database: postgresStatus() },
         });
         return;
       }
