@@ -6,13 +6,14 @@
 - Added and passed detector/policy acceptance tests; TypeScript typecheck passes.
 - Added the Simple Launch browser UI in simulation mode and verified its home and token-creation screens on localhost.
 - Replaced the paired migration loop with randomized tranches, staggered replacement buys, persistent recovery state, unused-replacement tracking, and fresh retry transactions.
-- Added migration no-op and structural acceptance coverage; all 13 tests and TypeScript typecheck pass.
+- Added migration no-op and structural acceptance coverage.
+- Connected Simple Launch to a server-only launch API with per-launch configs, safe style mapping, unique metadata, persistent job status, final scanner checks, and plain-English errors.
+- Verified the full browser launch flow with zero console errors and no transactions; all 16 tests and TypeScript typecheck pass.
 
 ## In progress
-- Connect Simple Launch to the existing launch engine without exposing technical settings.
+- Add Husher funding, marketplace, distribution, and collection adapters after validating available partner terms.
 
 ## Next
-- Add Husher funding, marketplace, distribution, and collection adapters after validating available partner terms.
 - Add AutoBuy/AutoSell, volume controls, Sniper Guard, and the proprietary wallet warmer.
 - Expand remaining product surfaces after the paths above pass.
 

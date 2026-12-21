@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { Keypair } from "@solana/web3.js";
+import { pathToFileURL } from "node:url";
 import { connection } from "./rpc/connection.ts";
 import { loadWallets } from "./wallet/load.ts";
 import { sol } from "./bundle/plan.ts";
@@ -32,7 +33,7 @@ type LaunchConfig = {
   metadataUri?: string;
 };
 
-function loadConfig(path = "config/launch.json"): LaunchConfig {
+function loadConfig(path = process.env.LAUNCH_CONFIG?.trim() || "config/launch.json"): LaunchConfig {
   return JSON.parse(readFileSync(path, "utf8")) as LaunchConfig;
 }
 
@@ -46,7 +47,7 @@ async function waitForNextSlot(previous: number): Promise<number> {
   return previous;
 }
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const cfg = loadConfig();
   const wallets = loadWallets();
 
@@ -127,8 +128,10 @@ async function main(): Promise<void> {
   console.log(`\nmint: ${mint.publicKey.toBase58()}`);
 }
 
-main().catch((err) => {
-  console.error("\nLaunch aborted:");
-  console.error(err instanceof Error ? err.message : err);
-  process.exit(1);
-});
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error("\nLaunch aborted:");
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}

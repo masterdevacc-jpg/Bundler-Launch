@@ -17,7 +17,7 @@
   let state=JSON.parse(JSON.stringify(defaults));
   let busy=false;
   const styleInfo={
-    fastest:{name:'Faster entry',desc:'More buying at launch, then automatic reshuffling.',blocks:2,walletsPerBlock:3,migration:'sameBlock'},
+    fastest:{name:'Faster entry',desc:'More buying at launch. Your tokens stay put afterward.',blocks:2,walletsPerBlock:3,migration:'hold'},
     balanced:{name:'Balanced',desc:'Small first buy, gradual buying, no automatic reshuffling.',blocks:16,walletsPerBlock:1,migration:'hold'},
     safest:{name:'Slowest and safest',desc:'More time between buys and longer wallet history checks.',blocks:36,walletsPerBlock:1,migration:'hold'}
   };
@@ -30,11 +30,11 @@
   function selected(){return state.launches.find(x=>x.id===state.selectedLaunch);}
   function risk(form=state.form){
     if(form.style==='safest') return {level:'good',title:'Good launch setup',body:'Small first buy, gradual purchases, and no automatic token reshuffling.'};
-    if(form.style==='fastest') return {level:'warn',title:'This may stand out',body:'Fast buying and automatic sell-and-rebuy cycles can create visible patterns. Balanced is recommended.'};
+    if(form.style==='fastest') return {level:'warn',title:'This may stand out',body:'Fast buying can create a visible pattern. Balanced is recommended. Your tokens will not be reshuffled.'};
     if(form.ownership>30) return {level:'warn',title:'Large ownership target',body:'Owning this much supply can concentrate the token in a small group of wallets. Consider 30% or less.'};
     return {level:'good',title:'Balanced launch setup',body:'Buying is spread over time and your tokens stay put after purchase.'};
   }
-  function header(){return `<div class="header"><div class="brand">Simple Launch<small>Tokens made simple</small></div><span class="test-badge">Test mode · no real transactions</span></div>`;}
+  function header(){return `<div class="header"><div class="brand">Simple Launch<small>Tokens made simple</small></div><span class="test-badge">Wallets and keys managed securely</span></div>`;}
   function nav(){const items=[['dashboard','Home'],['new','New launch'],['wallets','Wallets'],['activity','Activity']];return `<div class="nav">${items.map(([v,l])=>`<button data-go="${v}" class="${state.view===v?'active':''}">${l}</button>`).join('')}</div>`;}
   function dashboard(){
     const latest=state.launches[0];
@@ -55,29 +55,31 @@
         <p class="small" id="styleDesc">${styleInfo[state.form.style].desc}</p>
       </div>
       <div class="notice ${r.level==='warn'?'error':'success'}"><h3>${r.title}</h3><p>${r.body}</p></div>
-      <div class="card"><h3>Handled for you</h3><div class="row"><span>Wallets</span><span>Selected and checked automatically</span></div><div class="row"><span>Funding</span><span>Private, with no shared source</span></div><div class="row"><span>After purchase</span><span>${styleInfo[state.form.style].migration==='hold'?'Hold tokens; no reshuffling':'Automatic sell-and-rebuy cycles'}</span></div><div class="row"><span>Launchpad</span><span>Pump.fun test</span></div></div>
-      <div class="actions"><button class="primary" id="review" ${!state.form.name.trim()||!state.form.symbol.trim()?'disabled':''}>Review test launch</button><button class="ghost" data-go="dashboard">Back</button></div>`;
+      <div class="card"><h3>Handled for you</h3><div class="row"><span>Wallets</span><span>Selected and checked automatically</span></div><div class="row"><span>Funding</span><span>Private, with no shared source</span></div><div class="row"><span>After purchase</span><span>${styleInfo[state.form.style].migration==='hold'?'Hold tokens; no reshuffling':'Automatic sell-and-rebuy cycles'}</span></div><div class="row"><span>Launchpad</span><span>Pump.fun</span></div></div>
+      <div class="actions"><button class="primary" id="review" data-go="review" ${!state.form.name.trim()||!state.form.symbol.trim()?'disabled':''}>Review launch</button><button class="ghost" data-go="dashboard">Back</button></div>`;
   }
   function review(){
     const r=risk();
-    return `<div class="hero"><h1>Review your test launch</h1><p>Check the plain-English summary before running the simulation.</p></div>
+    return `<div class="hero"><h1>Review your launch</h1><p>Check the plain-English summary before starting.</p></div>
       <div class="card"><div class="row"><span>Token</span><span>${esc(state.form.name)} (${esc(state.form.symbol.toUpperCase())})</span></div><div class="row"><span>Total ownership</span><span>${state.form.ownership}%</span></div><div class="row"><span>First purchase</span><span>Small developer buy</span></div><div class="row"><span>Remaining purchases</span><span>Spread over ${styleInfo[state.form.style].blocks} blocks</span></div><div class="row"><span>Wallet management</span><span>Automatic</span></div><div class="row"><span>After purchase</span><span>${styleInfo[state.form.style].migration==='hold'?'Hold tokens':'Automatic rotation'}</span></div></div>
       <div class="notice ${r.level==='warn'?'error':'success'}"><h3>${r.title}</h3><p>${r.body}</p></div>
-      <div class="actions"><button class="primary" id="start">Run test launch</button><button class="ghost" data-go="new">Edit details</button></div>
-      <p class="footer-note">Simulation only. No token is created and no funds move.</p>`;
+      ${state.launchError?`<div class="notice error"><h3>Launch not completed</h3><p>${esc(state.launchError)}</p></div>`:''}
+      <div class="actions"><button class="primary" id="start">Start launch</button><button class="ghost" data-go="new">Edit details</button></div>
+      <p class="footer-note">Purchases run on Pump.fun. Wallets, private funding, and Safety checks are handled for you.</p>`;
   }
   function running(){
-    return `<div class="hero"><h1>Running your test launch</h1><p>We are walking through the same steps the real engine will use.</p></div><div class="card"><div class="progress"><div id="bar" style="width:0%"></div></div><div id="steps"></div></div>`;
+    return `<div class="hero"><h1>Running your launch</h1><p>Purchases and final Safety checks are being handled for you.</p></div><div class="card"><div class="progress"><div id="bar" style="width:0%"></div></div><div id="steps"></div></div>`;
   }
   function launchDetail(){
     const l=selected();
     if(!l) return `<div class="card empty">Select a launch from the home page.</div>`;
-    const good=l.style!=='fastest';
-    return `<div class="hero"><h1>${esc(l.name)} <span class="muted">(${esc(l.symbol)})</span></h1><p>Test launch completed. No real token exists.</p></div>
-      <div class="stat-grid"><div class="stat"><span>Ownership</span><b>${l.ownership}%</b></div><div class="stat"><span>Wallets used</span><b>${Math.max(3,Math.ceil(l.ownership/2))}</b></div><div class="stat"><span>Launch style</span><b>${styleInfo[l.style].name}</b></div></div>
-      <div class="notice ${good?'success':'error'}"><h3>${good?'No major issues in this simulation':'This launch needs a safer setup'}</h3><p>${good?'The slower purchase pattern and hold strategy avoided unnecessary token movement.':'The fast pattern included automatic rotation. Use Balanced or Slowest and safest for a cleaner result.'}</p></div>
-      <div class="card"><h2>After the launch</h2><div class="row"><span>Token positions</span><span>${styleInfo[l.style].migration==='hold'?'Holding':'Rotated through replacements'}</span></div><div class="row"><span>Next scanner check</span><span>Available in live integration</span></div><div class="row"><span>Funds spent</span><span>Simulation only</span></div></div>
-      ${!good?`<div class="actions"><button class="primary" id="fix">Use safer settings and retest</button></div>`:''}`;
+    const good=l.simulated?l.style!=='fastest':true;
+    const scanner=l.scanner?`Bundler ${l.scanner.bundlerPct}% · Snipers ${l.scanner.snipersPct}%`:(l.simulated?'Not required in test mode':'Passed');
+    return `<div class="hero"><h1>${esc(l.name)} <span class="muted">(${esc(l.symbol)})</span></h1><p>${l.simulated?'Test launch completed. No real token exists.':'Launch and final Safety checks completed.'}</p></div>
+      <div class="stat-grid"><div class="stat"><span>Ownership target</span><b>${l.ownership}%</b></div><div class="stat"><span>Wallets used</span><b>${Math.max(3,Math.ceil(l.ownership/2))}</b></div><div class="stat"><span>Launch style</span><b>${styleInfo[l.style].name}</b></div></div>
+      <div class="notice ${good?'success':'error'}"><h3>${l.simulated?(good?'No major issues in this simulation':'This launch needs a safer setup'):'Your token is ready'}</h3><p>${l.simulated?(good?'The purchase pattern and hold strategy avoided unnecessary token movement.':'Use Balanced or Slowest and safest for a cleaner result.'):'Your wallets are holding the purchased tokens. No automatic reshuffling is enabled.'}</p></div>
+      <div class="card"><h2>After the launch</h2><div class="row"><span>Token positions</span><span>Holding</span></div><div class="row"><span>Safety check</span><span>${esc(scanner)}</span></div><div class="row"><span>Token address</span><span class="addr">${esc(l.mint||'Test token')}</span></div></div>
+      ${l.simulated&&!good?`<div class="actions"><button class="primary" id="fix">Use safer settings and retest</button></div>`:''}`;
   }
   function wallets(){
     const count=Math.max(3,Math.ceil(state.form.ownership/2));
@@ -93,7 +95,7 @@
       else if(v==='new'){ if(state.form.name.trim()&&state.form.symbol.trim()){} go('new'); }
       else go(v);
     }));
-    root.querySelectorAll('[data-launch]').forEach(b=>b.addEventListener('click',()=>{state.selectedLaunch=Number(b.dataset.launch);save();go('launchDetail');}));
+    root.querySelectorAll('[data-launch]').forEach(b=>b.addEventListener('click',()=>{state.selectedLaunch=b.dataset.launch;save();go('launchDetail');}));
     const name=document.getElementById('name'),symbol=document.getElementById('symbol'),ownership=document.getElementById('ownership'),style=document.getElementById('style');
     if(name) name.addEventListener('input',e=>{state.form.name=e.target.value;save();document.getElementById('review').disabled=!state.form.name.trim()||!state.form.symbol.trim();});
     if(symbol) symbol.addEventListener('input',e=>{state.form.symbol=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'');e.target.value=state.form.symbol;save();document.getElementById('review').disabled=!state.form.name.trim()||!state.form.symbol.trim();});
@@ -102,18 +104,34 @@
     const start=document.getElementById('start');if(start)start.addEventListener('click',simulate);
     const fix=document.getElementById('fix');if(fix)fix.addEventListener('click',()=>{state.form.style='safest';save();go('review');});
   }
-  function simulate(){
-    if(busy)return;busy=true;go('running');
+  async function simulate(){
+    if(busy)return;busy=true;state.launchError=null;go('running');
     const steps=['Token details checked','Wallet and funding checks passed','Small first purchase completed','Gradual purchases completed','Post-launch pattern checked'];
-    let i=0;
-    function next(){
-      document.getElementById('steps').innerHTML=steps.map((s,j)=>`<div class="step ${j<i?'done':''}"><span class="dot"></span><span>${j<i?s:(j===i?s+'…':s)}</span></div>`).join('');
-      document.getElementById('bar').style.width=(i/steps.length*100)+'%';
-      if(i<steps.length){log(steps[i]);i++;setTimeout(next,550);}else{
-        const l={id:Date.now(),name:state.form.name.trim(),symbol:state.form.symbol.trim(),ownership:state.form.ownership,style:state.form.style,status:'complete'};
-        state.launches.unshift(l);state.selectedLaunch=l.id;log(`Test launch finished for ${l.symbol}`);save();busy=false;go('launchDetail');
+    function draw(completed){
+      const stepRoot=document.getElementById('steps'),bar=document.getElementById('bar');
+      if(!stepRoot||!bar)return;
+      stepRoot.innerHTML=steps.map((s,j)=>`<div class="step ${j<completed?'done':''}"><span class="dot"></span><span>${j<completed?s:(j===completed?s+'…':s)}</span></div>`).join('');
+      bar.style.width=(completed/steps.length*100)+'%';
+    }
+    try{
+      draw(1);
+      const response=await fetch('/api/launches',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(state.form)});
+      let job=await response.json();
+      if(!response.ok)throw new Error(job.error||'The launch could not be started.');
+      while(job.status==='queued'||job.status==='running'){
+        draw(Math.max(1,Math.min(4,job.stage)));
+        await new Promise(resolve=>setTimeout(resolve,900));
+        const statusResponse=await fetch('/api/launches/'+job.id,{cache:'no-store'});
+        job=await statusResponse.json();
+        if(!statusResponse.ok)throw new Error(job.error||'Launch status is unavailable.');
       }
-    }next();
+      if(job.status!=='complete')throw new Error(job.message||'The launch stopped before completion.');
+      draw(5);
+      const l={id:job.id,name:job.name,symbol:job.symbol,ownership:job.ownership,style:job.style,status:'complete',mint:job.mint,simulated:job.simulated,scanner:job.scanner};
+      state.launches.unshift(l);state.selectedLaunch=l.id;log(`${job.simulated?'Test launch':'Launch'} finished for ${l.symbol}`);save();busy=false;go('launchDetail');
+    }catch(error){
+      state.launchError=error instanceof Error?error.message:'The launch could not be completed.';log(state.launchError);save();busy=false;go('review');
+    }
   }
   load();render();
 })();

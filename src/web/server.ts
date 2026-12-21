@@ -1,0 +1,255 @@
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { assertDetectorReadable, readDetector, type DetectorReading } from "../detector.ts";
+import { buildLaunchConfig, parseSimpleLaunchInput, type SimpleLaunchInput } from "./launchConfig.ts";
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const HTML_PATH = resolve(ROOT, "simple-launch.html");
+const BASE_CONFIG_PATH = resolve(ROOT, "config", "launch.json");
+const LAUNCH_PATH = resolve(ROOT, "src", "launch.ts");
+const TSX_CLI_PATH = resolve(ROOT, "node_modules", "tsx", "dist", "cli.mjs");
+const JOB_ROOT = resolve(ROOT, "state", "web-launches");
+
+type LaunchJob = {
+  id: string;
+  status: "queued" | "running" | "complete" | "failed";
+  stage: number;
+  input: SimpleLaunchInput;
+  createdAt: string;
+  updatedAt: string;
+  mint: string | null;
+  simulated: boolean;
+  message: string;
+  scanner: DetectorReading | null;
+};
+
+function jobDirectory(id: string): string {
+  return resolve(JOB_ROOT, id);
+}
+
+function jobPath(id: string): string {
+  return resolve(jobDirectory(id), "job.json");
+}
+
+function saveJob(job: LaunchJob): void {
+  job.updatedAt = new Date().toISOString();
+  mkdirSync(dirname(jobPath(job.id)), { recursive: true });
+  writeFileSync(jobPath(job.id), JSON.stringify(job, null, 2));
+}
+
+function publicJob(job: LaunchJob): Record<string, unknown> {
+  return {
+    id: job.id,
+    status: job.status,
+    stage: job.stage,
+    name: job.input.name,
+    symbol: job.input.symbol,
+    ownership: job.input.ownership,
+    style: job.input.style,
+    mint: job.mint,
+    simulated: job.simulated,
+    message: job.message,
+    scanner: job.scanner,
+  };
+}
+
+function sendJson(response: ServerResponse, status: number, value: unknown): void {
+  response.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  response.end(JSON.stringify(value));
+}
+
+function plainFailure(error: unknown): string {
+  return error instanceof Error && error.message.length > 0
+    ? error.message
+    : "The launch could not be started. Please try again.";
+}
+
+async function readBody(request: IncomingMessage): Promise<unknown> {
+  let text = "";
+  for await (const chunk of request) {
+    text += String(chunk);
+    if (text.length > 16_384) throw new Error("The request is too large.");
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new Error("The launch details were not readable.");
+  }
+}
+
+function scannerFailure(reading: DetectorReading, ownership: number): string | null {
+  if (reading.launchTool) return "The final Safety check found a launch-pattern issue.";
+  if ((reading.rotationPct ?? 0) > 0) return "The final Safety check found same-block token movement.";
+  if ((reading.insidersPct ?? 0) > 0) return "The final Safety check found insider holdings.";
+  if ((reading.snipersPct ?? 0) > 0) return "The final Safety check found sniper activity.";
+  if ((reading.topHolderPct ?? 100) > 15) return "The final Safety check found concentrated holdings.";
+  if ((reading.bundlerPct ?? 100) >= ownership) return "The final Safety check found bundled holdings.";
+  return null;
+}
+
+async function finishWithScanner(job: LaunchJob): Promise<void> {
+  if (!job.mint) {
+    job.status = "failed";
+    job.message = "The launch finished without a readable token address.";
+    saveJob(job);
+    return;
+  }
+  try {
+    const reading = await readDetector(job.mint);
+    assertDetectorReadable(reading);
+    job.scanner = reading;
+    const failure = scannerFailure(reading, job.input.ownership);
+    if (failure) {
+      job.status = "failed";
+      job.message = failure;
+    } else {
+      job.status = "complete";
+      job.stage = 5;
+      job.message = "Launch and final Safety checks completed.";
+    }
+  } catch {
+    job.status = "failed";
+    job.message = "The token launched, but its final Safety check was unavailable.";
+  }
+  saveJob(job);
+}
+
+function runLaunch(job: LaunchJob, configPath: string): void {
+  if (process.env.WEB_SIMULATION === "1") {
+    job.status = "running";
+    job.stage = 1;
+    job.simulated = true;
+    saveJob(job);
+    setTimeout(() => {
+      job.status = "complete";
+      job.stage = 5;
+      job.message = "Test launch completed. No funds moved.";
+      saveJob(job);
+    }, 40);
+    return;
+  }
+
+  job.status = "running";
+  job.stage = 1;
+  saveJob(job);
+  const logPath = resolve(jobDirectory(job.id), "engine.log");
+  const child = spawn(process.execPath, [TSX_CLI_PATH, LAUNCH_PATH], {
+    cwd: ROOT,
+    env: { ...process.env, LAUNCH_CONFIG: configPath },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const onOutput = (chunk: unknown): void => {
+    const text = String(chunk);
+    appendFileSync(logPath, text);
+    const mintMatches = [...text.matchAll(/mint:\s+([1-9A-HJ-NP-Za-km-z]{32,44})/g)];
+    if (mintMatches.length > 0) job.mint = mintMatches[mintMatches.length - 1][1];
+    if (text.includes("=== SUBMIT LADDER ===")) job.stage = Math.max(job.stage, 2);
+    if (/block [1-9]\d*: sent/.test(text)) job.stage = Math.max(job.stage, 3);
+    saveJob(job);
+  };
+  child.stdout.on("data", onOutput);
+  child.stderr.on("data", onOutput);
+  child.on("error", () => {
+    job.status = "failed";
+    job.message = "The launch engine could not be started.";
+    saveJob(job);
+  });
+  child.on("close", (code) => {
+    if (code !== 0) {
+      job.status = "failed";
+      job.message = "The launch stopped safely. No further purchases were made.";
+      saveJob(job);
+      return;
+    }
+    job.stage = 4;
+    saveJob(job);
+    void finishWithScanner(job);
+  });
+}
+
+function startLaunch(input: SimpleLaunchInput): LaunchJob {
+  const id = randomUUID();
+  const directory = jobDirectory(id);
+  mkdirSync(directory, { recursive: true });
+  const base = JSON.parse(readFileSync(BASE_CONFIG_PATH, "utf8")) as Record<string, unknown>;
+  const config = buildLaunchConfig(base, input, ROOT);
+  const configPath = resolve(directory, "launch.json");
+  writeFileSync(configPath, JSON.stringify(config, null, 2));
+  const job: LaunchJob = {
+    id,
+    status: "queued",
+    stage: 0,
+    input,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    mint: null,
+    simulated: false,
+    message: "Your launch is queued.",
+    scanner: null,
+  };
+  saveJob(job);
+  runLaunch(job, configPath);
+  return job;
+}
+
+function loadJob(id: string): LaunchJob | null {
+  try {
+    return JSON.parse(readFileSync(jobPath(id), "utf8")) as LaunchJob;
+  } catch {
+    return null;
+  }
+}
+
+export function createWebServer(): ReturnType<typeof createServer> {
+  return createServer(async (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    try {
+      if (request.method === "GET" && url.pathname === "/api/health") {
+        sendJson(response, 200, { ok: true });
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/launches") {
+        const input = parseSimpleLaunchInput(await readBody(request));
+        const job = startLaunch(input);
+        sendJson(response, 202, publicJob(job));
+        return;
+      }
+      const match = /^\/api\/launches\/([0-9a-f-]{36})$/.exec(url.pathname);
+      if (request.method === "GET" && match) {
+        const job = loadJob(match[1]);
+        if (!job) sendJson(response, 404, { error: "That launch could not be found." });
+        else sendJson(response, 200, publicJob(job));
+        return;
+      }
+      if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/simple-launch.html")) {
+        response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+        response.end(readFileSync(HTML_PATH));
+        return;
+      }
+      if (request.method === "GET" && url.pathname === "/favicon.ico") {
+        response.writeHead(204);
+        response.end();
+        return;
+      }
+      sendJson(response, 404, { error: "Not found." });
+    } catch (error) {
+      sendJson(response, 400, { error: plainFailure(error) });
+    }
+  });
+}
+
+export function main(): void {
+  const port = Number(process.env.PORT ?? 3000);
+  const server = createWebServer();
+  server.listen(port, "127.0.0.1", () => {
+    console.log(`Simple Launch is available at http://localhost:${port}/simple-launch.html`);
+  });
+}
+
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main();
+}

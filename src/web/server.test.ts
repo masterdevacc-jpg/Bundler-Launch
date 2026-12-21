@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import { readFileSync, rmSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
+import test from "node:test";
+import { createWebServer } from "./server.ts";
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+
+test("web API starts a configured launch and reports completion without transactions", async (t) => {
+  const previousSimulation = process.env.WEB_SIMULATION;
+  process.env.WEB_SIMULATION = "1";
+  const server = createWebServer();
+  await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const base = `http://127.0.0.1:${address.port}`;
+  let jobId = "";
+
+  t.after(async () => {
+    await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+    if (previousSimulation === undefined) delete process.env.WEB_SIMULATION;
+    else process.env.WEB_SIMULATION = previousSimulation;
+    if (jobId) rmSync(resolve(ROOT, "state", "web-launches", jobId), { recursive: true, force: true });
+  });
+
+  const health = await fetch(`${base}/api/health`);
+  assert.equal(health.status, 200);
+  const page = await fetch(`${base}/simple-launch.html`);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /<title>Simple Launch<\/title>/);
+
+  const invalid = await fetch(`${base}/api/launches`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "", symbol: "COMM", ownership: 15, style: "balanced" }),
+  });
+  assert.equal(invalid.status, 400);
+  assert.match((await invalid.json()).error, /token name/);
+
+  const started = await fetch(`${base}/api/launches`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "Community Coin", symbol: "COMM", ownership: 22, style: "balanced" }),
+  });
+  assert.equal(started.status, 202);
+  const initial = await started.json();
+  jobId = initial.id;
+  assert.ok(jobId);
+  assert.equal(initial.simulated, true);
+
+  const config = JSON.parse(readFileSync(resolve(ROOT, "state", "web-launches", jobId, "launch.json"), "utf8")) as Record<string, unknown>;
+  assert.equal(config.name, "Community Coin");
+  assert.equal(config.targetSupplyPct, 22);
+  assert.equal(config.ladderBlocks, 16);
+  assert.equal(config.block0Buyers, 0);
+  assert.equal(config.migrationMode, "hold");
+  assert.equal("metadataUri" in config, false);
+
+  let job = initial;
+  for (let attempt = 0; attempt < 20 && job.status !== "complete"; attempt++) {
+    await delay(20);
+    const response = await fetch(`${base}/api/launches/${jobId}`);
+    assert.equal(response.status, 200);
+    job = await response.json();
+  }
+  assert.equal(job.status, "complete");
+  assert.equal(job.stage, 5);
+  assert.equal(job.simulated, true);
+  assert.match(job.message, /No funds moved/);
+});
