@@ -92,6 +92,14 @@ test("web API starts a configured launch and reports completion without transact
   assert.equal(invalid.status, 400);
   assert.match((await invalid.json()).error, /token name/);
 
+  const preview = await fetch(`${base}/api/launches/preview`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "Community Coin", symbol: "COMM", ownership: 22, style: "balanced" }),
+  });
+  assert.equal(preview.status, 200);
+  assert.equal((await preview.json()).projectedSupplyPct, 22);
+
   const started = await fetch(`${base}/api/launches`, {
     method: "POST",
     headers: { "content-type": "application/json" },

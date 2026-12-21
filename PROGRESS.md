@@ -26,6 +26,8 @@
 
 - Added optional Telegram launch/failure alerts and connection status; all 34 tests pass.
 
+- Added the pre-launch shadow-ladder API and required cost/ownership preview in the review UI using the existing planner; all 34 tests pass.
+
 ## In progress
 - Expand remaining chain/pad adapters and infrastructure surfaces.
 

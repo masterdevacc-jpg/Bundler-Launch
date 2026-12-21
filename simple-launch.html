@@ -34,6 +34,7 @@
   function log(text){state.activity.unshift({text,time:time()});state.activity=state.activity.slice(0,30);save();}
   function go(view){state.view=view;render();if(view==='workspace')refreshMarket();}
   function selected(){return state.launches.find(x=>x.id===state.selectedLaunch);}
+  function formKey(){return JSON.stringify(state.form);}
   function risk(form=state.form){
     if(form.style==='safest') return {level:'good',title:'Good launch setup',body:'Small first buy, gradual purchases, and no automatic token reshuffling.'};
     if(form.style==='fastest') return {level:'warn',title:'This may stand out',body:'Fast buying can create a visible pattern. Balanced is recommended. Your tokens will not be reshuffled.'};
@@ -70,7 +71,8 @@
       <div class="card"><div class="row"><span>Token</span><span>${esc(state.form.name)} (${esc(state.form.symbol.toUpperCase())})</span></div><div class="row"><span>Total ownership</span><span>${state.form.ownership}%</span></div><div class="row"><span>First purchase</span><span>Small developer buy</span></div><div class="row"><span>Remaining purchases</span><span>Spread over ${styleInfo[state.form.style].blocks} blocks</span></div><div class="row"><span>Wallet management</span><span>Automatic</span></div><div class="row"><span>After purchase</span><span>${styleInfo[state.form.style].migration==='hold'?'Hold tokens':'Automatic rotation'}</span></div></div>
       <div class="notice ${r.level==='warn'?'error':'success'}"><h3>${r.title}</h3><p>${r.body}</p></div>
       ${state.launchError?`<div class="notice error"><h3>Launch not completed</h3><p>${esc(state.launchError)}</p></div>`:''}
-      <div class="actions"><button class="primary" id="start">Start launch</button><button class="ghost" data-go="new">Edit details</button></div>
+      ${state.preview?.key===formKey()?`<div class="notice success"><h3>Preview ready</h3><p>Projected ownership ${state.preview.projectedSupplyPct}%. Estimated total ${state.preview.totalCommittedSol} SOL including fees and tips.</p></div>`:`<div class="notice"><h3>Preview required</h3><p>Check projected ownership and total cost before starting.</p></div>`}
+      <div class="actions"><button id="previewLaunch">Preview launch cost</button><button class="primary" id="start" ${state.preview?.key!==formKey()?'disabled':''}>Start launch</button><button class="ghost" data-go="new">Edit details</button></div>
       <p class="footer-note">Purchases run on Pump.fun. Wallets, private funding, and Safety checks are handled for you.</p>`;
   }
   function running(){
@@ -139,11 +141,12 @@
     }));
     root.querySelectorAll('[data-launch]').forEach(b=>b.addEventListener('click',()=>{state.selectedLaunch=b.dataset.launch;save();go('launchDetail');}));
     const name=document.getElementById('name'),symbol=document.getElementById('symbol'),ownership=document.getElementById('ownership'),style=document.getElementById('style');
-    if(name) name.addEventListener('input',e=>{state.form.name=e.target.value;save();document.getElementById('review').disabled=!state.form.name.trim()||!state.form.symbol.trim();});
-    if(symbol) symbol.addEventListener('input',e=>{state.form.symbol=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'');e.target.value=state.form.symbol;save();document.getElementById('review').disabled=!state.form.name.trim()||!state.form.symbol.trim();});
-    if(ownership) ownership.addEventListener('input',e=>{state.form.ownership=Number(e.target.value);document.getElementById('ownershipVal').textContent=state.form.ownership+'%';save();go('new');});
-    if(style) style.addEventListener('change',e=>{state.form.style=e.target.value;save();go('new');});
+    if(name) name.addEventListener('input',e=>{state.form.name=e.target.value;state.preview=null;save();document.getElementById('review').disabled=!state.form.name.trim()||!state.form.symbol.trim();});
+    if(symbol) symbol.addEventListener('input',e=>{state.form.symbol=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'');e.target.value=state.form.symbol;state.preview=null;save();document.getElementById('review').disabled=!state.form.name.trim()||!state.form.symbol.trim();});
+    if(ownership) ownership.addEventListener('input',e=>{state.form.ownership=Number(e.target.value);state.preview=null;document.getElementById('ownershipVal').textContent=state.form.ownership+'%';save();go('new');});
+    if(style) style.addEventListener('change',e=>{state.form.style=e.target.value;state.preview=null;save();go('new');});
     const start=document.getElementById('start');if(start)start.addEventListener('click',simulate);
+    const previewLaunch=document.getElementById('previewLaunch');if(previewLaunch)previewLaunch.addEventListener('click',()=>action(async()=>{const result=await api('/api/launches/preview',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(state.form)});state.preview={...result,key:formKey()};render();}));
     const fix=document.getElementById('fix');if(fix)fix.addEventListener('click',()=>{state.form.style='safest';save();go('review');});
     async function action(work){try{await work();await refreshServerState();}catch(error){const message=error instanceof Error?error.message:'The action could not be completed.';log(message);alert(message);}}
     const createWallet=document.getElementById('createWallet');if(createWallet)createWallet.addEventListener('click',()=>action(()=>api('/api/wallets/create',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:document.getElementById('walletName').value,group:document.getElementById('walletGroup').value})})));
@@ -156,7 +159,7 @@
     root.querySelectorAll('[data-exit]').forEach(button=>button.addEventListener('click',()=>action(async()=>{await api('/api/trading/exit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mint:button.dataset.mint,percent:Number(button.dataset.exit),mode:button.dataset.mode||'staggered'})});go('automations');})));
   }
   async function simulate(){
-    if(busy)return;busy=true;state.launchError=null;go('running');
+    if(busy||state.preview?.key!==formKey())return;busy=true;state.launchError=null;go('running');
     const steps=['Token details checked','Wallet and funding checks passed','Small first purchase completed','Gradual purchases completed','Post-launch pattern checked'];
     function draw(completed){
       const stepRoot=document.getElementById('steps'),bar=document.getElementById('bar');

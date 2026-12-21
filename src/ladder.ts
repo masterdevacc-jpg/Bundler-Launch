@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { readFileSync } from "node:fs";
 import { Keypair } from "@solana/web3.js";
+import { pathToFileURL } from "node:url";
 import { connection } from "./rpc/connection.ts";
 import { loadWallets } from "./wallet/load.ts";
 import { planLadder, printLadder } from "./bundle/ladder.ts";
@@ -26,11 +27,11 @@ type LaunchConfig = {
   metadataUri?: string;
 };
 
-function loadConfig(path = "config/launch.json"): LaunchConfig {
+function loadConfig(path = process.env.LAUNCH_CONFIG?.trim() || "config/launch.json"): LaunchConfig {
   return JSON.parse(readFileSync(path, "utf8")) as LaunchConfig;
 }
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const cfg = loadConfig();
   const wallets = loadWallets();
   const dev = wallets[0];
@@ -67,8 +68,10 @@ async function main(): Promise<void> {
   console.log("\nShadow ladder preview only — nothing was sent.");
 }
 
-main().catch((err) => {
-  console.error("\nLadder preview failed:");
-  console.error(err instanceof Error ? err.message : err);
-  process.exit(1);
-});
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error("\nLadder preview failed:");
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}

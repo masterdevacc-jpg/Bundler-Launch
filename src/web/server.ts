@@ -22,6 +22,7 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const HTML_PATH = resolve(ROOT, "simple-launch.html");
 const BASE_CONFIG_PATH = resolve(ROOT, "config", "launch.json");
 const LAUNCH_PATH = resolve(ROOT, "src", "launch.ts");
+const LADDER_PATH = resolve(ROOT, "src", "ladder.ts");
 const TSX_CLI_PATH = resolve(ROOT, "node_modules", "tsx", "dist", "cli.mjs");
 const JOB_ROOT = resolve(ROOT, "state", "web-launches");
 
@@ -189,6 +190,32 @@ function runLaunch(job: LaunchJob, configPath: string): void {
   });
 }
 
+async function previewLaunch(input: SimpleLaunchInput): Promise<Record<string, unknown>> {
+  if (process.env.WEB_SIMULATION === "1") return { projectedSupplyPct: input.ownership, totalCommittedSol: 0, withinBand: true, simulated: true };
+  const id = randomUUID();
+  const directory = resolve(JOB_ROOT, "previews", id);
+  mkdirSync(directory, { recursive: true });
+  const base = JSON.parse(readFileSync(BASE_CONFIG_PATH, "utf8")) as Record<string, unknown>;
+  const configPath = resolve(directory, "launch.json");
+  writeFileSync(configPath, JSON.stringify(buildLaunchConfig(base, input, ROOT), null, 2));
+  return new Promise((resolvePreview, reject) => {
+    const child = spawn(process.execPath, [TSX_CLI_PATH, LADDER_PATH], { cwd: ROOT, env: { ...process.env, LAUNCH_CONFIG: configPath }, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    child.stdout.on("data", (chunk) => { output += String(chunk); });
+    child.stderr.on("data", (chunk) => { output += String(chunk); });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      const projected = /projected supply:\s+([\d.]+)%/.exec(output);
+      const committed = /total committed across ladder:\s+([\d.]+) SOL/.exec(output);
+      if (code !== 0 || !projected || !committed) {
+        reject(new Error("The launch preview could not fit the current wallet and funding settings."));
+        return;
+      }
+      resolvePreview({ projectedSupplyPct: Number(projected[1]), totalCommittedSol: Number(committed[1]), withinBand: !output.includes("OUTSIDE BAND"), simulated: false });
+    });
+  });
+}
+
 function startLaunch(input: SimpleLaunchInput): LaunchJob {
   const id = randomUUID();
   const directory = jobDirectory(id);
@@ -334,6 +361,10 @@ export function createWebServer(): ReturnType<typeof createServer> {
       const automationMatch = /^\/api\/automations\/([0-9a-f-]{36})\/(pause|resume|cancel)$/.exec(url.pathname);
       if (request.method === "POST" && automationMatch) {
         sendJson(response, 200, mutateAutomation(automationMatch[1], automationMatch[2] as "pause" | "resume" | "cancel"));
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/launches/preview") {
+        sendJson(response, 200, await previewLaunch(parseSimpleLaunchInput(await readBody(request))));
         return;
       }
       if (request.method === "GET" && url.pathname === "/api/launches") {
