@@ -37,8 +37,10 @@
 
 - Implemented real Meteora DBC config-and-pool SDK transactions and Uniswap V4 ABI/RPC transactions with mocked prepare/compile/submit/confirm tests. Both capabilities are now ready; all 39 tests pass.
 
+- Encrypted engine and product wallet secrets with AES-256-GCM, including transparent plaintext migration and at-rest/export tests; all 41 tests pass.
+
 ## In progress
-- Replace remaining analytics placeholders, complete PostgreSQL mirrors, and encrypt wallet secrets at rest.
+- Replace remaining analytics placeholders and complete PostgreSQL mirrors for wallets, funding events, scores, and PnL.
 
 ## Next
 - Connect the external accounts, contracts, and marketplace APIs listed in `docs/LOCAL_APP.md`; all local implementation and verification work is otherwise complete.

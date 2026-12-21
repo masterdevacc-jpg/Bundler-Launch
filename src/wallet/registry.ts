@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync } from "node:fs";
 import { Keypair } from "@solana/web3.js";
+import { readWalletRecords, writeWalletRecords } from "./secrets.ts";
 
 type WalletRecord = {
   address: string;
@@ -18,12 +18,11 @@ function registryPath(): string {
 
 function load(): WalletRecord[] {
   if (!existsSync(registryPath())) return [];
-  return JSON.parse(readFileSync(registryPath(), "utf8")) as WalletRecord[];
+  return readWalletRecords(registryPath()) as WalletRecord[];
 }
 
 function save(wallets: WalletRecord[]): void {
-  mkdirSync(dirname(registryPath()), { recursive: true });
-  writeFileSync(registryPath(), JSON.stringify(wallets, null, 2));
+  writeWalletRecords(registryPath(), wallets);
 }
 
 function publicWallet(wallet: WalletRecord): PublicWallet {

@@ -1,5 +1,5 @@
 import { Keypair } from "@solana/web3.js";
-import { writeFileSync } from "node:fs";
+import { writeWalletRecords } from "./secrets.ts";
 
 const DEFAULT_COUNT = 3;
 
@@ -20,7 +20,7 @@ const wallets = Array.from({ length: COUNT }, () => {
   return { address: kp.publicKey.toBase58(), secret: Array.from(kp.secretKey) };
 });
 
-writeFileSync("wallets.json", JSON.stringify(wallets, null, 2));
+writeWalletRecords("wallets.json", wallets);
 
 for (const w of wallets) console.log(w.address);
 console.log(`\nWrote ${COUNT} wallets to wallets.json`);

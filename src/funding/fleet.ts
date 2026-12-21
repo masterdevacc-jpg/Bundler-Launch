@@ -1,11 +1,12 @@
 import "dotenv/config";
 import { pathToFileURL } from "node:url";
 import { Keypair, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { connection } from "../rpc/connection.ts";
 import { loadTreasury } from "./treasury.ts";
 import { recordFundingEdge } from "../db/fundingEvents.ts";
 import { launchWallets } from "./targets.ts";
+import { readWalletRecords, writeWalletRecords } from "../wallet/secrets.ts";
 
 const FLEET_PATH = "wallets.replacement.json";
 const FLEET_SIZE = 20;
@@ -13,19 +14,17 @@ const PREFUND_MIN = 20_000_000n; // 0.02 SOL
 const PREFUND_MAX = 50_000_000n; // 0.05 SOL
 const HOP_FEE = 5000n;
 
-type StoredWallet = { address: string; secret: number[] };
-
 function rand(min: bigint, max: bigint): bigint {
   return min + BigInt(Math.floor(Math.random() * Number(max - min + 1n)));
 }
 
 export function loadFleet(path = FLEET_PATH): Keypair[] {
   if (!existsSync(path)) return [];
-  return (JSON.parse(readFileSync(path, "utf8")) as StoredWallet[]).map((w) => Keypair.fromSecretKey(Uint8Array.from(w.secret)));
+  return readWalletRecords(path).map((wallet) => Keypair.fromSecretKey(Uint8Array.from(wallet.secret)));
 }
 
 function saveFleet(wallets: Keypair[], path = FLEET_PATH): void {
-  writeFileSync(path, JSON.stringify(wallets.map((k) => ({ address: k.publicKey.toBase58(), secret: Array.from(k.secretKey) })), null, 2));
+  writeWalletRecords(path, wallets.map((wallet) => ({ address: wallet.publicKey.toBase58(), secret: Array.from(wallet.secretKey) })));
 }
 
 async function send(from: Keypair, to: PublicKey, lamports: bigint): Promise<string> {

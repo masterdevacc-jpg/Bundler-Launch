@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -19,6 +19,8 @@ test("product wallets support create, metadata, export, and import without listi
   assert.equal("secret" in created, false);
   assert.equal(listProductWallets().length, 1);
   assert.equal("secret" in listProductWallets()[0], false);
+  const stored = JSON.parse(readFileSync(process.env.WALLET_REGISTRY_STATE!, "utf8")) as Record<string, unknown>[];
+  assert.equal((stored[0].secret as Record<string, unknown>).algorithm, "aes-256-gcm");
 
   const exported = exportProductWallet(created.address);
   assert.equal(exported.secret.length, 64);

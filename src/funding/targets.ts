@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { Keypair, PublicKey } from "@solana/web3.js";
-
-type StoredWallet = { address: string; secret: number[] };
+import { readWalletRecords } from "../wallet/secrets.ts";
 
 function buyerCount(): number {
   try {
@@ -15,7 +14,7 @@ function buyerCount(): number {
 
 /** Keypairs of the wallets that launch together: the dev wallet plus `buyerCount` buyers. */
 export function launchWallets(path = "wallets.json"): Keypair[] {
-  const wallets = JSON.parse(readFileSync(path, "utf8")) as StoredWallet[];
+  const wallets = readWalletRecords(path);
   return wallets.slice(0, 1 + buyerCount()).map((wallet) => Keypair.fromSecretKey(Uint8Array.from(wallet.secret)));
 }
 
