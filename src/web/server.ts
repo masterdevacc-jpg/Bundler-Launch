@@ -16,6 +16,7 @@ import { simulateDetection } from "../detection/simulator.ts";
 import { readMarketSnapshot } from "../market/snapshot.ts";
 import { exitConfigs } from "../trading/exit.ts";
 import { launchWallets } from "../funding/targets.ts";
+import { sendTelegramAlert, telegramStatus } from "../alerts/telegram.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const HTML_PATH = resolve(ROOT, "simple-launch.html");
@@ -49,6 +50,10 @@ function saveJob(job: LaunchJob): void {
   job.updatedAt = new Date().toISOString();
   mkdirSync(dirname(jobPath(job.id)), { recursive: true });
   writeFileSync(jobPath(job.id), JSON.stringify(job, null, 2));
+}
+
+function notifyJob(job: LaunchJob): void {
+  if (!job.simulated) void sendTelegramAlert(`${job.status === "complete" ? "Launch completed" : "Launch needs review"}: ${job.input.symbol}\n${job.message}\n${job.mint ?? "No token address"}`).catch(() => false);
 }
 
 function publicJob(job: LaunchJob): Record<string, unknown> {
@@ -105,6 +110,7 @@ async function finishWithScanner(job: LaunchJob): Promise<void> {
   if (!job.mint) {
     job.status = "failed";
     job.message = "The launch finished without a readable token address.";
+    notifyJob(job);
     saveJob(job);
     return;
   }
@@ -125,6 +131,7 @@ async function finishWithScanner(job: LaunchJob): Promise<void> {
     job.status = "failed";
     job.message = "The token launched, but its final Safety check was unavailable.";
   }
+  notifyJob(job);
   saveJob(job);
 }
 
@@ -172,6 +179,7 @@ function runLaunch(job: LaunchJob, configPath: string): void {
     if (code !== 0) {
       job.status = "failed";
       job.message = "The launch stopped safely. No further purchases were made.";
+      notifyJob(job);
       saveJob(job);
       return;
     }
@@ -246,7 +254,7 @@ export function createWebServer(): ReturnType<typeof createServer> {
         return;
       }
       if (request.method === "GET" && url.pathname === "/api/integrations") {
-        sendJson(response, 200, { husher: husherStatus(), warmer: warmQueueStatus() });
+        sendJson(response, 200, { husher: husherStatus(), warmer: warmQueueStatus(), telegram: telegramStatus() });
         return;
       }
       if (request.method === "POST" && url.pathname === "/api/warmer") {
@@ -259,7 +267,7 @@ export function createWebServer(): ReturnType<typeof createServer> {
           launches: listLaunchJobs().map(publicJob),
           automations: listAutomations(),
           wallets: listWallets(),
-          integrations: { husher: husherStatus(), warmer: warmQueueStatus() },
+          integrations: { husher: husherStatus(), warmer: warmQueueStatus(), telegram: telegramStatus() },
         });
         return;
       }

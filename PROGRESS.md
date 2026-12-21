@@ -24,6 +24,8 @@
 
 - Added per-position 50%/100% exits, randomized staggered group exits, and immediate all-wallet nuke jobs with UI controls; all 32 tests pass.
 
+- Added optional Telegram launch/failure alerts and connection status; all 34 tests pass.
+
 ## In progress
 - Expand remaining chain/pad adapters and infrastructure surfaces.
 
