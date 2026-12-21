@@ -43,8 +43,10 @@
 
 - Replaced analytics placeholders with strategy/wallet/token metrics, recent activity, wallet portfolio/performance details, live price-history charts, and holder snapshots; all 43 tests and typecheck pass.
 
+- Final browser verification rendered live market metrics, the price-history SVG, holder snapshots, and wallet portfolio details. All 43 tests and typecheck pass.
+
 ## In progress
-- Final full-spec browser and repository verification.
+- Nothing local. Only external accounts and services listed below remain to connect.
 
 ## Next
 - Connect the external accounts, contracts, and marketplace APIs listed in `docs/LOCAL_APP.md`; all local implementation and verification work is otherwise complete.
