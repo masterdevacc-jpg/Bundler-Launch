@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { assertDetectorReadable, readDetector, type DetectorReading } from "../detector.ts";
@@ -11,6 +11,7 @@ import { main as processWarmQueue, warmQueueStatus } from "../funding/warm.ts";
 import { parseAutomationConfig } from "../automation/policy.ts";
 import { createAutomation, listAutomations, mutateAutomation } from "../automation/store.ts";
 import { runDueAutomations } from "../automation/engine.ts";
+import { createProductWallet, exportProductWallet, importProductWallet, listProductWallets, updateProductWallet } from "../wallet/registry.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const HTML_PATH = resolve(ROOT, "simple-launch.html");
@@ -201,6 +202,29 @@ function startLaunch(input: SimpleLaunchInput): LaunchJob {
   return job;
 }
 
+function listLaunchJobs(): LaunchJob[] {
+  try {
+    return readdirSync(JOB_ROOT).map(loadJob).filter((job): job is LaunchJob => job !== null).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  } catch {
+    return [];
+  }
+}
+
+function listWallets(): Record<string, unknown>[] {
+  const engine: Record<string, unknown>[] = [];
+  for (const file of ["wallets.json", "wallets.replacement.json"]) {
+    try {
+      const stored = JSON.parse(readFileSync(resolve(ROOT, file), "utf8")) as { address?: string }[];
+      stored.forEach((wallet, index) => {
+        if (wallet.address) engine.push({ address: wallet.address, name: `${file.includes("replacement") ? "Replacement" : "Launch"} wallet ${index + 1}`, group: "Engine", source: "engine" });
+      });
+    } catch {
+      // Optional engine wallet files.
+    }
+  }
+  return [...listProductWallets(), ...engine];
+}
+
 function loadJob(id: string): LaunchJob | null {
   try {
     return JSON.parse(readFileSync(jobPath(id), "utf8")) as LaunchJob;
@@ -226,6 +250,39 @@ export function createWebServer(): ReturnType<typeof createServer> {
         sendJson(response, 200, { warmer: warmQueueStatus(), simulated: process.env.WEB_SIMULATION === "1" });
         return;
       }
+      if (request.method === "GET" && url.pathname === "/api/ui/state") {
+        sendJson(response, 200, {
+          launches: listLaunchJobs().map(publicJob),
+          automations: listAutomations(),
+          wallets: listWallets(),
+          integrations: { husher: husherStatus(), warmer: warmQueueStatus() },
+        });
+        return;
+      }
+      if (request.method === "GET" && url.pathname === "/api/wallets") {
+        sendJson(response, 200, { wallets: listWallets() });
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/wallets/create") {
+        const body = await readBody(request) as Record<string, unknown>;
+        sendJson(response, 201, createProductWallet(body.name, body.group));
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/wallets/import") {
+        const body = await readBody(request) as Record<string, unknown>;
+        sendJson(response, 201, importProductWallet(body.secret, body.name, body.group));
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/wallets/export") {
+        const body = await readBody(request) as Record<string, unknown>;
+        sendJson(response, 200, exportProductWallet(String(body.address ?? "")));
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/wallets/update") {
+        const body = await readBody(request) as Record<string, unknown>;
+        sendJson(response, 200, updateProductWallet(String(body.address ?? ""), body.name, body.group));
+        return;
+      }
       if (request.method === "GET" && url.pathname === "/api/automations") {
         sendJson(response, 200, { automations: listAutomations() });
         return;
@@ -243,6 +300,10 @@ export function createWebServer(): ReturnType<typeof createServer> {
       const automationMatch = /^\/api\/automations\/([0-9a-f-]{36})\/(pause|resume|cancel)$/.exec(url.pathname);
       if (request.method === "POST" && automationMatch) {
         sendJson(response, 200, mutateAutomation(automationMatch[1], automationMatch[2] as "pause" | "resume" | "cancel"));
+        return;
+      }
+      if (request.method === "GET" && url.pathname === "/api/launches") {
+        sendJson(response, 200, { launches: listLaunchJobs().map(publicJob) });
         return;
       }
       if (request.method === "POST" && url.pathname === "/api/launches") {

@@ -13,9 +13,11 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 test("web API starts a configured launch and reports completion without transactions", async (t) => {
   const previousSimulation = process.env.WEB_SIMULATION;
   const previousAutomationState = process.env.AUTOMATION_STATE;
+  const previousWalletState = process.env.WALLET_REGISTRY_STATE;
   const automationDirectory = mkdtempSync(join(tmpdir(), "bundler-web-automation-"));
   process.env.WEB_SIMULATION = "1";
   process.env.AUTOMATION_STATE = join(automationDirectory, "automations.json");
+  process.env.WALLET_REGISTRY_STATE = join(automationDirectory, "wallets.json");
   const server = createWebServer();
   await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
   const address = server.address();
@@ -29,6 +31,8 @@ test("web API starts a configured launch and reports completion without transact
     else process.env.WEB_SIMULATION = previousSimulation;
     if (previousAutomationState === undefined) delete process.env.AUTOMATION_STATE;
     else process.env.AUTOMATION_STATE = previousAutomationState;
+    if (previousWalletState === undefined) delete process.env.WALLET_REGISTRY_STATE;
+    else process.env.WALLET_REGISTRY_STATE = previousWalletState;
     if (jobId) rmSync(resolve(ROOT, "state", "web-launches", jobId), { recursive: true, force: true });
   });
 
@@ -44,6 +48,19 @@ test("web API starts a configured launch and reports completion without transact
   const page = await fetch(`${base}/simple-launch.html`);
   assert.equal(page.status, 200);
   assert.match(await page.text(), /<title>Simple Launch<\/title>/);
+
+  const createdWallet = await fetch(`${base}/api/wallets/create`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "UI wallet", group: "Test" }),
+  });
+  assert.equal(createdWallet.status, 201);
+  const wallet = await createdWallet.json();
+  assert.equal(wallet.name, "UI wallet");
+  assert.equal("secret" in wallet, false);
+  const uiState = await fetch(`${base}/api/ui/state`);
+  assert.equal(uiState.status, 200);
+  assert.equal((await uiState.json()).wallets.length, 1);
 
   const automation = await fetch(`${base}/api/automations`, {
     method: "POST",

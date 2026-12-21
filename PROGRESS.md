@@ -16,11 +16,13 @@
 
 - Added persistent AutoBuy/AutoSell, alternating volume, and Sniper Guard jobs with DCA repeats, delays, expiry, market-cap controls, slippage, wallet rules, and pause/resume/cancel APIs; all 25 tests pass.
 
+- Built and browser-verified the live workspace, wallet create/import/export/group UI, automation controls, analytics, integrations, activity, and settings. Added server-side wallet registry and UI-state APIs; all 26 tests pass with zero browser console errors.
+
 ## In progress
-- Build the complete product UI and connect workspace, wallet, analytics, integration, and automation surfaces.
+- Expand remaining chain/pad adapters and infrastructure surfaces.
 
 ## Next
-- Expand remaining chain/pad adapters and infrastructure surfaces after the UI paths pass.
+- Add the remaining launchpad/chain adapters, live market data, persistent launch storage, and external-service connections as their APIs become available.
 
 ## Blocked
 - Real-position migration validation requires chain credentials and would send transactions; the current objective forbids spending or sending transactions, so validation will use mocked/local tests.
