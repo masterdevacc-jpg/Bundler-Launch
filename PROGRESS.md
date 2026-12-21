@@ -12,9 +12,10 @@
 
 - Validated Husher's Commercial/Partner requirements and exact Swagger endpoints; added private funding, multi-wallet distribution, and manual Batch & Collect adapters with contract tests.
 - Documented that Husher's aged-wallet marketplace has no public API endpoint; it fails closed pending external access.
+- Added proprietary warmer schedule tests, import-safe execution, queue status, and a server endpoint; all 21 tests pass.
 
 ## In progress
-- Add AutoBuy/AutoSell, volume controls, Sniper Guard, and the proprietary wallet warmer.
+- Add AutoBuy/AutoSell, volume controls, and Sniper Guard with persistent automation APIs.
 
 ## Next
 - Expand remaining product surfaces after the paths above pass.

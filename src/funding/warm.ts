@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   Keypair,
   PublicKey,
@@ -24,7 +25,7 @@ const JUP_QUOTE = "https://lite-api.jup.ag/swap/v1/quote";
 const JUP_SWAP = "https://lite-api.jup.ag/swap/v1/swap";
 
 type ActionType = "sol-transfer" | "dust" | "swap";
-type WarmAction = {
+export type WarmAction = {
   id: string;
   type: ActionType;
   dueTs: number;
@@ -45,6 +46,25 @@ function saveState(state: WarmState): void {
   writeFileSync(STATE_PATH, JSON.stringify(state, null, 2));
 }
 
+export function warmQueueStatus(): Record<string, unknown> {
+  const state = loadState();
+  const wallets = Object.entries(state).map(([address, actions]) => ({
+    address,
+    planned: actions.length,
+    completed: actions.filter((action) => action.done).length,
+    nextDueTs: actions.filter((action) => !action.done).reduce((earliest, action) => Math.min(earliest, action.dueTs), Number.MAX_SAFE_INTEGER),
+  }));
+  const planned = wallets.reduce((sum, wallet) => sum + wallet.planned, 0);
+  const completed = wallets.reduce((sum, wallet) => sum + wallet.completed, 0);
+  return {
+    wallets,
+    planned,
+    completed,
+    active: planned > completed,
+    message: planned === 0 ? "No warm-up activity has been planned yet." : `${completed} of ${planned} warm-up actions completed.`,
+  };
+}
+
 function randInt(min: number, max: number): number {
   return min + Math.floor(Math.random() * (max - min + 1));
 }
@@ -54,7 +74,7 @@ function randomAddress(): string {
 }
 
 /** 3-10 actions: the first batch is due now, the rest stay spread over a 4-14 day window. */
-function planWallet(): WarmAction[] {
+export function planWallet(): WarmAction[] {
   const count = randInt(MIN_ACTIONS, MAX_ACTIONS);
   const firstBatch = Math.max(1, Math.ceil(count / 3));
   const span = randInt(MIN_DAYS, MAX_DAYS) * DAY_MS;
@@ -107,7 +127,7 @@ async function jupiterSwap(wallet: Keypair, lamports: number): Promise<string> {
   return signature;
 }
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const wallets = launchWallets();
   const state = loadState();
   const now = Date.now();
@@ -140,8 +160,10 @@ async function main(): Promise<void> {
   console.log(`\nWarm-up queue processed (resumable; state in ${STATE_PATH}).`);
 }
 
-main().catch((err) => {
-  console.error("\nWarm-up failed:");
-  console.error(err instanceof Error ? err.message : err);
-  process.exit(1);
-});
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error("\nWarm-up failed:");
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}

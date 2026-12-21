@@ -27,6 +27,13 @@ test("web API starts a configured launch and reports completion without transact
 
   const health = await fetch(`${base}/api/health`);
   assert.equal(health.status, 200);
+  const integrations = await fetch(`${base}/api/integrations`);
+  assert.equal(integrations.status, 200);
+  const integrationStatus = await integrations.json();
+  assert.equal(integrationStatus.husher.services.privateFunding, false);
+  const warmer = await fetch(`${base}/api/warmer`, { method: "POST" });
+  assert.equal(warmer.status, 200);
+  assert.equal((await warmer.json()).simulated, true);
   const page = await fetch(`${base}/simple-launch.html`);
   assert.equal(page.status, 200);
   assert.match(await page.text(), /<title>Simple Launch<\/title>/);

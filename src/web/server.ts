@@ -6,6 +6,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { assertDetectorReadable, readDetector, type DetectorReading } from "../detector.ts";
 import { buildLaunchConfig, parseSimpleLaunchInput, type SimpleLaunchInput } from "./launchConfig.ts";
+import { husherStatus } from "../integrations/husher.ts";
+import { main as processWarmQueue, warmQueueStatus } from "../funding/warm.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const HTML_PATH = resolve(ROOT, "simple-launch.html");
@@ -210,6 +212,15 @@ export function createWebServer(): ReturnType<typeof createServer> {
     try {
       if (request.method === "GET" && url.pathname === "/api/health") {
         sendJson(response, 200, { ok: true });
+        return;
+      }
+      if (request.method === "GET" && url.pathname === "/api/integrations") {
+        sendJson(response, 200, { husher: husherStatus(), warmer: warmQueueStatus() });
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/warmer") {
+        if (process.env.WEB_SIMULATION !== "1") await processWarmQueue();
+        sendJson(response, 200, { warmer: warmQueueStatus(), simulated: process.env.WEB_SIMULATION === "1" });
         return;
       }
       if (request.method === "POST" && url.pathname === "/api/launches") {
