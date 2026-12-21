@@ -3,14 +3,15 @@
 ## Done
 - Integrated the multi-source detector with conservative merging and fail-closed reads.
 - Added migrationpolicy defaults, delay bounds, and scanner halt rules.
-- Added and passed 11 detector/policy acceptance tests; TypeScript typecheck passes.
+- Added and passed detector/policy acceptance tests; TypeScript typecheck passes.
 - Added the Simple Launch browser UI in simulation mode and verified its home and token-creation screens on localhost.
+- Replaced the paired migration loop with randomized tranches, staggered replacement buys, persistent recovery state, unused-replacement tracking, and fresh retry transactions.
+- Added migration no-op and structural acceptance coverage; all 13 tests and TypeScript typecheck pass.
 
 ## In progress
-- Replace the paired migration loop with the staggered, persistent state machine and acceptance tests.
+- Connect Simple Launch to the existing launch engine without exposing technical settings.
 
 ## Next
-- Connect Simple Launch to the existing launch engine without exposing technical settings.
 - Add Husher funding, marketplace, distribution, and collection adapters after validating available partner terms.
 - Add AutoBuy/AutoSell, volume controls, Sniper Guard, and the proprietary wallet warmer.
 - Expand remaining product surfaces after the paths above pass.

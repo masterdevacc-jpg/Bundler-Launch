@@ -8,18 +8,19 @@ import { loadFleet } from "./funding/fleet.ts";
 import { launchWallets } from "./funding/targets.ts";
 import { buildSellIx } from "./launchpads/pumpfun/sell.ts";
 import { buildBuyIx } from "./launchpads/pumpfun/buy.ts";
-import { bondingCurvePda } from "./launchpads/pumpfun/accounts.ts";
 import { buildTipIx, buildTx, sign } from "./bundle/tx.ts";
 import { tipAccountQueue } from "./bundle/tip.ts";
 import { submitBundle, waitForBundle } from "./bundle/submit.ts";
-import { readFeeBps, readFeeRecipient } from "./bundle/assemble.ts";
-import { readDetector } from "./detector.ts";
+import { readFeeRecipient } from "./bundle/assemble.ts";
+import { assertDetectorReadable, DetectorReading, readDetector } from "./detector.ts";
 import { fetchTipFloorLamports } from "./bundle/tipfloor.ts";
+import { nextDelayBlocks, resolveMigrationConfig, ResolvedMigrationConfig } from "./migration/policy.ts";
 
 const STATE_PATH = process.env.MIGRATION_STATE?.trim() || "state/migration.json";
 const MAX_BUNDLES = 20;
-const TIP_MULTIPLIER = 6;
-const LEG_RESERVE_LAMPORTS = 20_000n; // left in a replacement for its fee + a little headroom
+const LEG_RESERVE_LAMPORTS = 20_000n;
+const MIN_SELL_BPS = 1_000;
+const MAX_SELL_BPS = 3_500;
 
 type MigState = {
   mint: string;
@@ -27,182 +28,263 @@ type MigState = {
   soldTokens: string;
   boughtTokens: string;
   drainedWallets: string[];
+  usedReplacements: string[];
+  pendingBuyAmount: string | null;
   launchWindowBundlerPct: number | null;
   finalBundlerPct: number | null;
   netSupplyDriftPct: number | null;
   haltReason: string | null;
 };
 
+type LaunchConfig = {
+  migrationMode?: "hold" | "staggered";
+  minDelayBlocks?: number;
+  maxDelayBlocks?: number;
+  bundlerGreenPct?: number;
+};
+
+function blankState(mint: PublicKey): MigState {
+  return {
+    mint: mint.toBase58(), bundleIndex: 0, soldTokens: "0", boughtTokens: "0",
+    drainedWallets: [], usedReplacements: [], pendingBuyAmount: null,
+    launchWindowBundlerPct: null, finalBundlerPct: null, netSupplyDriftPct: null, haltReason: null,
+  };
+}
+
 function loadState(path: string): MigState | null {
   if (!existsSync(path)) return null;
   return JSON.parse(readFileSync(path, "utf8")) as MigState;
 }
+
 function saveState(state: MigState, path = STATE_PATH): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify(state, null, 2));
 }
 
-/** Tokens out for `solLamports` (fee included) on a live curve with the given virtual reserves. */
-function tokensForSol(solLamports: bigint, feeBps: bigint, vSol: bigint, vToken: bigint): bigint {
-  const solIn = (solLamports * 10_000n) / (10_000n + feeBps);
-  return (vToken * solIn) / (vSol + solIn);
-}
-
-async function curveReserves(mint: PublicKey): Promise<{ vSol: bigint; vToken: bigint }> {
-  const info = await connection.getAccountInfo(bondingCurvePda(mint));
-  if (!info) throw new Error(`bonding curve not found for ${mint.toBase58()}`);
-  return { vToken: info.data.readBigUInt64LE(8), vSol: info.data.readBigUInt64LE(16) };
-}
-
 async function held(owner: PublicKey, mint: PublicKey): Promise<bigint> {
   try {
-    return BigInt((await connection.getTokenAccountBalance(getAssociatedTokenAddressSync(mint, owner))).value.amount);
+    const account = getAssociatedTokenAddressSync(mint, owner, false, TOKEN_PROGRAM_ID);
+    return BigInt((await connection.getTokenAccountBalance(account)).value.amount);
   } catch {
     return 0n;
   }
 }
 
-type Leg = { side: "sell"; wallet: Keypair; tokens: bigint } | { side: "buy"; wallet: Keypair; tokens: bigint; maxSol: bigint };
-
-async function buildLegTx(leg: Leg, mint: PublicKey, creator: PublicKey, feeRecipient: PublicKey): Promise<VersionedTransaction> {
-  const ix =
-    leg.side === "sell"
-      ? buildSellIx({ mint, seller: leg.wallet.publicKey, creator, feeRecipient, tokenAmount: leg.tokens, minSolOutput: 0n })
-      : buildBuyIx({ mint, buyer: leg.wallet.publicKey, creator, feeRecipient, tokenAmount: leg.tokens, maxSolCost: leg.maxSol });
-  return sign(await buildTx(connection, leg.wallet.publicKey, [ix]), [leg.wallet]);
+function randomBps(): bigint {
+  return BigInt(MIN_SELL_BPS + Math.floor(Math.random() * (MAX_SELL_BPS - MIN_SELL_BPS + 1)));
 }
 
-type DetectorReading = { bundlerPct: number | null; snipersPct: number | null; insidersPct: number | null; topHolderPct: number | null };
+function shuffled<T>(items: T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
 
-/**
- * The migration stops the moment any of these is true, measured with the position still held:
- * insiders non-zero, net supply drift over 1%, or the detector green (bundler <= bundlerGreenPct
- * AND top10 <= 15). The 20-bundle cap is the loop condition.
- */
-function stopReason(d: DetectorReading, bundlerGreenPct: number, driftPct: number | null): string | null {
-  if (d.insidersPct !== null && d.insidersPct > 0) return "insiders non-zero";
-  if (driftPct !== null && driftPct > 1) return "net supply drift over 1%";
-  if (d.bundlerPct !== null && d.topHolderPct !== null && d.bundlerPct <= bundlerGreenPct && d.topHolderPct <= 15) {
-    return `detector green (bundler ${d.bundlerPct}% <= ${bundlerGreenPct}%, top10 ${d.topHolderPct}% <= 15%)`;
+async function tradeTransaction(
+  side: "sell" | "buy",
+  wallet: Keypair,
+  mint: PublicKey,
+  creator: PublicKey,
+  feeRecipient: PublicKey,
+  tokens: bigint,
+  maxSol = 0n,
+): Promise<VersionedTransaction> {
+  const instruction = side === "sell"
+    ? buildSellIx({ mint, seller: wallet.publicKey, creator, feeRecipient, tokenAmount: tokens, minSolOutput: 0n })
+    : buildBuyIx({ mint, buyer: wallet.publicKey, creator, feeRecipient, tokenAmount: tokens, maxSolCost: maxSol });
+  return sign(await buildTx(connection, wallet.publicKey, [instruction]), [wallet]);
+}
+
+function detectorHalt(reading: DetectorReading, greenPct: number): string | null {
+  if (reading.launchTool) return `launch-tool fingerprint detected: ${reading.launchTool}`;
+  if ((reading.rotationPct ?? 0) > 0) return `same-block rotation detected: ${reading.rotationPct}%`;
+  if ((reading.insidersPct ?? 0) > 0) return `insiders non-zero: ${reading.insidersPct}%`;
+  if (reading.bundlerPct !== null && reading.topHolderPct !== null && reading.bundlerPct <= greenPct && reading.topHolderPct <= 15) {
+    return `detector green (bundler ${reading.bundlerPct}% <= ${greenPct}%, top10 ${reading.topHolderPct}% <= 15%)`;
   }
   return null;
+}
+
+async function readAndCheck(mint: PublicKey, state: MigState, greenPct: number): Promise<string | null> {
+  const reading = await readDetector(mint.toBase58());
+  assertDetectorReadable(reading);
+  state.launchWindowBundlerPct = state.launchWindowBundlerPct ?? reading.bundlerPct;
+  state.finalBundlerPct = reading.bundlerPct;
+  saveState(state);
+  return detectorHalt(reading, greenPct);
+}
+
+async function waitBlocks(blocks: number): Promise<void> {
+  if (blocks <= 0) return;
+  const start = await connection.getSlot("confirmed");
+  let polls = 0;
+  const limit = Math.max(600, blocks * 4);
+  while ((await connection.getSlot("confirmed")) - start < blocks) {
+    if (++polls > limit) throw new Error(`slot wait timed out after ${blocks} blocks`);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+}
+
+async function submitTrade(
+  side: "sell" | "buy",
+  wallet: Keypair,
+  dev: Keypair,
+  mint: PublicKey,
+  creator: PublicKey,
+  feeRecipient: PublicKey,
+  tokens: bigint,
+  maxSol = 0n,
+): Promise<boolean> {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const trade = await tradeTransaction(side, wallet, mint, creator, feeRecipient, tokens, maxSol);
+      const tipLamports = Number(await fetchTipFloorLamports(95));
+      const tip = sign(
+        await buildTx(connection, creator, [buildTipIx(creator, new PublicKey(tipAccountQueue()[0]), tipLamports)]),
+        [dev],
+      );
+      const { bundleId, endpoint } = await submitBundle([trade, tip]);
+      const landed = await waitForBundle(bundleId);
+      console.log(`${side}: attempt ${attempt} ${landed ? "landed" : "did not land"} (${endpoint})`);
+      if (landed) return true;
+    } catch (error) {
+      console.log(`${side}: attempt ${attempt} failed: ${error instanceof Error ? error.message.split("\n")[0] : error}`);
+    }
+  }
+  return false;
+}
+
+function updateDrift(state: MigState): void {
+  const sold = BigInt(state.soldTokens);
+  const bought = BigInt(state.boughtTokens);
+  state.netSupplyDriftPct = sold > 0n ? Number(((sold - bought) * 10_000n) / sold) / 100 : 0;
 }
 
 async function main(): Promise<void> {
   const mintArg = process.argv[2];
   if (!mintArg) throw new Error("usage: npm run migrate -- <mint>");
   const mint = new PublicKey(mintArg);
+  const cfg = JSON.parse(readFileSync("config/launch.json", "utf8")) as LaunchConfig;
+  const migration = resolveMigrationConfig({
+    mode: cfg.migrationMode,
+    minDelayBlocks: cfg.minDelayBlocks,
+    maxDelayBlocks: cfg.maxDelayBlocks,
+  });
+  const greenPct = cfg.bundlerGreenPct ?? 5;
 
   const launch = launchWallets();
-  const creator = launch[0].publicKey;
-  const fleet = loadFleet();
-  if (fleet.length === 0) throw new Error("no replacement fleet — build it first");
-
-  const feeRecipient = await readFeeRecipient(connection);
-  const feeBps = await readFeeBps(connection);
-
-  const state: MigState = loadState(STATE_PATH) ?? {
-    mint: mint.toBase58(), bundleIndex: 0, soldTokens: "0", boughtTokens: "0", drainedWallets: [],
-    launchWindowBundlerPct: null, finalBundlerPct: null, netSupplyDriftPct: null, haltReason: null,
-  };
+  const dev = launch[0];
+  const creator = dev.publicKey;
+  const prior = loadState(STATE_PATH);
+  const state: MigState = prior
+    ? { ...blankState(mint), ...prior, usedReplacements: prior.usedReplacements ?? [], pendingBuyAmount: prior.pendingBuyAmount ?? null }
+    : blankState(mint);
   saveState(state);
 
-  let bundlerGreenPct = 5;
-  try {
-    const cfg = JSON.parse(readFileSync("config/launch.json", "utf8")) as { bundlerGreenPct?: number };
-    if (typeof cfg.bundlerGreenPct === "number") bundlerGreenPct = cfg.bundlerGreenPct;
-  } catch {
-    // default 5
+  if (migration.mode === "hold") {
+    for (const wallet of launch) console.log(`hold: ${wallet.publicKey.toBase58()} has ${await held(wallet.publicKey, mint)} tokens`);
+    state.haltReason = "hold mode: no migration requested";
+    saveState(state);
+    console.log(state.haltReason);
+    return;
   }
-  console.log(`migrate ${mint.toBase58()} — resuming at bundle ${state.bundleIndex}, bundlerGreenPct ${bundlerGreenPct}`);
-  let replacementCursor = Math.min(state.bundleIndex * 2, Math.max(0, fleet.length - 1));
 
-  for (; state.bundleIndex < MAX_BUNDLES; ) {
-    if (state.bundleIndex > 0 && state.bundleIndex % 4 === 0) {
-      const det = await readDetector(state.mint);
-      state.launchWindowBundlerPct = state.launchWindowBundlerPct ?? det.bundlerPct;
-      state.finalBundlerPct = det.bundlerPct;
-      console.log(`[detector] bundle ${state.bundleIndex}: bundler=${det.bundlerPct} snipers=${det.snipersPct} insiders=${det.insidersPct} top10=${det.topHolderPct}`);
-      const reason = stopReason(det, bundlerGreenPct, state.netSupplyDriftPct);
-      if (reason) {
-        state.haltReason = reason;
+  const fleet = loadFleet();
+  if (fleet.length === 0) throw new Error("no replacement fleet — build it first");
+  const feeRecipient = await readFeeRecipient(connection);
+
+  const initialHalt = await readAndCheck(mint, state, greenPct);
+  if (initialHalt) {
+    state.haltReason = initialHalt;
+    saveState(state);
+    console.log(initialHalt);
+    return;
+  }
+
+  for (; state.bundleIndex < MAX_BUNDLES;) {
+    if (state.pendingBuyAmount === null) {
+      const sources: { wallet: Keypair; amount: bigint }[] = [];
+      for (const wallet of shuffled(launch)) {
+        const amount = await held(wallet.publicKey, mint);
+        if (amount > 0n) sources.push({ wallet, amount });
+      }
+      if (sources.length === 0) {
+        state.haltReason = "no launch supply remaining";
         saveState(state);
         break;
       }
+
+      const source = sources[0];
+      let sellAmount = (source.amount * randomBps()) / 10_000n;
+      if (sellAmount <= 0n) sellAmount = source.amount;
+      const sold = await submitTrade("sell", source.wallet, dev, mint, creator, feeRecipient, sellAmount);
+      if (!sold) {
+        state.haltReason = "source sell failed after 3 attempts";
+        saveState(state);
+        break;
+      }
+
+      state.soldTokens = (BigInt(state.soldTokens) + sellAmount).toString();
+      state.pendingBuyAmount = sellAmount.toString();
+      if ((await held(source.wallet.publicKey, mint)) === 0n) {
+        const address = source.wallet.publicKey.toBase58();
+        if (!state.drainedWallets.includes(address)) state.drainedWallets.push(address);
+      }
+      updateDrift(state);
+      saveState(state);
+
+      const afterSell = await readAndCheck(mint, state, greenPct);
+      if (afterSell) {
+        state.haltReason = afterSell;
+        saveState(state);
+        break;
+      }
+
+      const delay = nextDelayBlocks(migration);
+      console.log(`waiting ${delay} blocks before replacement buy`);
+      await waitBlocks(delay);
     }
 
-    const { vSol, vToken } = await curveReserves(mint);
-    const sources: { wallet: Keypair; amount: bigint }[] = [];
-    for (const w of launch) {
-      const amount = await held(w.publicKey, mint);
-      if (amount > 0n) sources.push({ wallet: w, amount });
+    const replacements = fleet.filter((wallet) => !state.usedReplacements.includes(wallet.publicKey.toBase58()));
+    if (replacements.length === 0) {
+      state.haltReason = "no unused replacements left";
+      saveState(state);
+      break;
     }
-    const replacements = fleet.filter((f) => !state.drainedWallets.includes(f.publicKey.toBase58()));
-    if (sources.length < 2 || replacements.length < 2) {
-      state.haltReason = "no sources/replacements left to pair";
+    const replacement = replacements[Math.floor(Math.random() * replacements.length)];
+    const replacementBalance = BigInt(await connection.getBalance(replacement.publicKey));
+    const maxSol = replacementBalance > LEG_RESERVE_LAMPORTS ? replacementBalance - LEG_RESERVE_LAMPORTS : 0n;
+    if (maxSol <= 0n) {
+      state.haltReason = "replacement has no SOL";
       saveState(state);
       break;
     }
 
-    const legs: Leg[] = [];
-    for (let k = 0; k < 2; k++) {
-      const source = sources[k];
-      const repl = replacements[replacementCursor % replacements.length];
-      replacementCursor++;
-      const replBal = BigInt(await connection.getBalance(repl.publicKey));
-      const maxSol = replBal > LEG_RESERVE_LAMPORTS ? replBal - LEG_RESERVE_LAMPORTS : 0n;
-      if (maxSol <= 0n) { state.haltReason = "replacement has no SOL"; break; }
-      // matched token amount: sell N from the launch wallet, buy the same N into the replacement
-      let tokens = tokensForSol(maxSol, feeBps, vSol, vToken);
-      if (tokens > source.amount) tokens = source.amount;
-      legs.push({ side: "sell", wallet: source.wallet, tokens });
-      legs.push({ side: "buy", wallet: repl, tokens, maxSol });
-    }
-    if (legs.length < 4) { state.haltReason = state.haltReason ?? "could not build both pairs"; saveState(state); break; }
-
-    // 5-tx bundle: sell A, buy B, sell C, buy D, tip (high multiplier for the migration window)
-    const tipLamports = Number((await fetchTipFloorLamports(95)) * BigInt(TIP_MULTIPLIER));
-    const tipTx = sign(
-      await buildTx(connection, creator, [buildTipIx(creator, new PublicKey(tipAccountQueue()[0]), tipLamports)]),
-      [launch[0]],
-    );
-    const txs: VersionedTransaction[] = [];
-    for (const leg of legs) txs.push(await buildLegTx(leg, mint, creator, feeRecipient));
-    txs.push(tipTx);
-
-    // per-leg guard: retry this bundle up to 3x, then halt at a safe point and report
-    let landed = false;
-    for (let attempt = 1; attempt <= 3 && !landed; attempt++) {
-      try {
-        const { bundleId, endpoint } = await submitBundle(txs);
-        landed = await waitForBundle(bundleId);
-        console.log(`bundle ${state.bundleIndex}: attempt ${attempt} ${landed ? "landed" : "did not land"} (${endpoint})`);
-      } catch (err) {
-        console.log(`bundle ${state.bundleIndex}: attempt ${attempt} failed: ${err instanceof Error ? err.message.split("\n")[0] : err}`);
-      }
-    }
-    if (!landed) {
-      state.haltReason = "3 failed attempts on one bundle";
+    const buyAmount = BigInt(state.pendingBuyAmount ?? "0");
+    const bought = await submitTrade("buy", replacement, dev, mint, creator, feeRecipient, buyAmount, maxSol);
+    if (!bought) {
+      state.haltReason = "replacement buy failed after 3 attempts; pending buy retained";
       saveState(state);
       break;
     }
 
-    const soldNow = legs.filter((l) => l.side === "sell").reduce((s, l) => s + l.tokens, 0n);
-    const boughtNow = legs.filter((l) => l.side === "buy").reduce((s, l) => s + l.tokens, 0n);
-    state.soldTokens = (BigInt(state.soldTokens) + soldNow).toString();
-    state.boughtTokens = (BigInt(state.boughtTokens) + boughtNow).toString();
-    for (const leg of legs) {
-      if (leg.side === "sell" && (await held(leg.wallet.publicKey, mint)) === 0n && !state.drainedWallets.includes(leg.wallet.publicKey.toBase58())) {
-        state.drainedWallets.push(leg.wallet.publicKey.toBase58());
-      }
-    }
+    state.boughtTokens = (BigInt(state.boughtTokens) + buyAmount).toString();
+    state.pendingBuyAmount = null;
+    state.usedReplacements.push(replacement.publicKey.toBase58());
     state.bundleIndex++;
-    state.netSupplyDriftPct = BigInt(state.soldTokens) > 0n
-      ? Number(((BigInt(state.soldTokens) - BigInt(state.boughtTokens)) * 10_000n) / BigInt(state.soldTokens)) / 100
-      : 0;
+    updateDrift(state);
     saveState(state);
-    console.log(`bundle ${state.bundleIndex - 1} done: sold ${soldNow} bought ${boughtNow} | drift ${state.netSupplyDriftPct}% | drained ${state.drainedWallets.length}`);
-    if (state.netSupplyDriftPct !== null && state.netSupplyDriftPct > 1) {
+
+    const afterBuy = await readAndCheck(mint, state, greenPct);
+    if (afterBuy) {
+      state.haltReason = afterBuy;
+      saveState(state);
+      break;
+    }
+    if ((state.netSupplyDriftPct ?? 0) > 1) {
       state.haltReason = "net supply drift over 1%";
       saveState(state);
       break;
@@ -210,19 +292,16 @@ async function main(): Promise<void> {
   }
 
   if (state.haltReason === null) state.haltReason = `reached MAX_BUNDLES (${MAX_BUNDLES})`;
-  const finalSold = BigInt(state.soldTokens);
-  state.netSupplyDriftPct = finalSold > 0n
-    ? Number(((finalSold - BigInt(state.boughtTokens)) * 10_000n) / finalSold) / 100
-    : 0;
-  state.finalBundlerPct = state.finalBundlerPct ?? state.launchWindowBundlerPct;
+  updateDrift(state);
   saveState(state);
-  console.log(`\nmigration finished: bundles=${state.bundleIndex} sold=${state.soldTokens} bought=${state.boughtTokens} drift=${state.netSupplyDriftPct}% drained=${state.drainedWallets.length}`);
+  console.log(`\nmigration finished: bundles=${state.bundleIndex} sold=${state.soldTokens} bought=${state.boughtTokens} drift=${state.netSupplyDriftPct}%`);
+  console.log(`pending buy: ${state.pendingBuyAmount ?? "none"}`);
   console.log(`halt reason: ${state.haltReason}`);
   console.log(`state: ${STATE_PATH}`);
 }
 
-main().catch((err) => {
+main().catch((error) => {
   console.error("\nMigration failed:");
-  console.error(err instanceof Error ? err.message : err);
+  console.error(error instanceof Error ? error.message : error);
   process.exit(1);
 });
