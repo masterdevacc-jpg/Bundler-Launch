@@ -14,6 +14,8 @@ import { runDueAutomations } from "../automation/engine.ts";
 import { createProductWallet, exportProductWallet, importProductWallet, listProductWallets, updateProductWallet } from "../wallet/registry.ts";
 import { simulateDetection } from "../detection/simulator.ts";
 import { readMarketSnapshot } from "../market/snapshot.ts";
+import { exitConfigs } from "../trading/exit.ts";
+import { launchWallets } from "../funding/targets.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const HTML_PATH = resolve(ROOT, "simple-launch.html");
@@ -293,6 +295,18 @@ export function createWebServer(): ReturnType<typeof createServer> {
       if (request.method === "POST" && url.pathname === "/api/detection") {
         const body = await readBody(request) as Record<string, unknown>;
         sendJson(response, 200, await simulateDetection(String(body.mint ?? "")));
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/trading/exit") {
+        const body = await readBody(request) as Record<string, unknown>;
+        const configs = exitConfigs(launchWallets().map((wallet) => wallet.publicKey.toBase58()), {
+          mint: String(body.mint ?? ""),
+          percent: Number(body.percent),
+          walletAddress: typeof body.walletAddress === "string" ? body.walletAddress : undefined,
+          mode: body.mode === "nuke" ? "nuke" : "staggered",
+        });
+        const jobs = configs.map((config) => createAutomation(config));
+        sendJson(response, 202, { jobs });
         return;
       }
       if (request.method === "GET" && url.pathname === "/api/automations") {

@@ -22,6 +22,8 @@
 
 - Added the Solana Tracker market snapshot adapter and live workspace market metrics with simulation and parsing tests; all 30 tests pass.
 
+- Added per-position 50%/100% exits, randomized staggered group exits, and immediate all-wallet nuke jobs with UI controls; all 32 tests pass.
+
 ## In progress
 - Expand remaining chain/pad adapters and infrastructure surfaces.
 
