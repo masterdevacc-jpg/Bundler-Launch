@@ -49,6 +49,10 @@ test("web API starts a configured launch and reports completion without transact
   assert.equal(page.status, 200);
   assert.match(await page.text(), /<title>Simple Launch<\/title>/);
 
+  const market = await fetch(`${base}/api/market/${Keypair.generate().publicKey.toBase58()}`);
+  assert.equal(market.status, 200);
+  assert.equal((await market.json()).marketCapUsd, 100000);
+
   const detection = await fetch(`${base}/api/detection`, {
     method: "POST",
     headers: { "content-type": "application/json" },

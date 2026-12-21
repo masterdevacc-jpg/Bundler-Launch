@@ -20,8 +20,10 @@
 
 - Added the detection simulator and analytics scan UI with clean-score, real-percentage, named-risk, and fail-closed tests; all 29 tests pass.
 
+- Added the Solana Tracker market snapshot adapter and live workspace market metrics with simulation and parsing tests; all 30 tests pass.
+
 ## In progress
-- Expand remaining chain/pad adapters, live market data, and infrastructure surfaces.
+- Expand remaining chain/pad adapters and infrastructure surfaces.
 
 ## Next
 - Add the remaining launchpad/chain adapters, live market data, persistent launch storage, and external-service connections as their APIs become available.

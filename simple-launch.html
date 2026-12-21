@@ -17,6 +17,9 @@
   let state=JSON.parse(JSON.stringify(defaults));
   let busy=false;
   let serverData={wallets:[],automations:[],launches:[],integrations:{husher:{services:{}},warmer:{planned:0,completed:0}}};
+  let marketData=null;
+  async function refreshMarket(){const l=selected()||state.launches[0];marketData=null;if(!l?.mint)return;try{marketData=await api('/api/market/'+l.mint);if(state.view==='workspace')render();}catch(e){marketData=null;}}
+  function money(value){return typeof value==='number'?'$'+value.toLocaleString(undefined,{maximumFractionDigits:6}):'Needs market connection';}
   async function api(path,options={}){const response=await fetch(path,{cache:'no-store',...options});const data=await response.json();if(!response.ok)throw new Error(data.error||'The request could not be completed.');return data;}
   async function refreshServerState(){try{const next=await api('/api/ui/state'),changed=JSON.stringify(next)!==JSON.stringify(serverData);serverData=next;const completed=serverData.launches.filter(l=>l.status==='complete');for(const job of completed){if(!state.launches.some(l=>l.id===job.id))state.launches.push({...job,simulated:job.simulated});}save();if(changed&&['dashboard','workspace','wallets','automations','analytics','integrations','settings'].includes(state.view))render();}catch(e){}}
   const styleInfo={
@@ -29,7 +32,7 @@
   function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
   function time(){return new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});}
   function log(text){state.activity.unshift({text,time:time()});state.activity=state.activity.slice(0,30);save();}
-  function go(view){state.view=view;render();}
+  function go(view){state.view=view;render();if(view==='workspace')refreshMarket();}
   function selected(){return state.launches.find(x=>x.id===state.selectedLaunch);}
   function risk(form=state.form){
     if(form.style==='safest') return {level:'good',title:'Good launch setup',body:'Small first buy, gradual purchases, and no automatic token reshuffling.'};
@@ -91,7 +94,7 @@
     const jobs=serverData.automations.filter(j=>j.config.mint===l.mint);
     return `<div class="hero"><h1>${esc(l.name)} workspace</h1><p>${esc(l.mint||'Test token')} · ${l.simulated?'Simulation':'Live launch'}</p></div>
       <div class="stat-grid"><div class="stat"><span>Ownership target</span><b>${l.ownership}%</b></div><div class="stat"><span>Bundler</span><b>${scanner?scanner.bundlerPct+'%':'—'}</b></div><div class="stat"><span>Snipers</span><b>${scanner?scanner.snipersPct+'%':'—'}</b></div></div>
-      <div class="card"><h2>Market chart</h2><p class="muted">Price and wallet markers will appear when a market-data provider is connected.</p><div class="progress"><div style="width:${Math.min(100,l.ownership)}%"></div></div></div>
+      <div class="card"><h2>Live market</h2><div class="row"><span>Price</span><span>${money(marketData?.priceUsd)}</span></div><div class="row"><span>Market cap</span><span>${money(marketData?.marketCapUsd)}</span></div><div class="row"><span>Liquidity</span><span>${money(marketData?.liquidityUsd)}</span></div><div class="row"><span>All-time high</span><span>${money(marketData?.athUsd)}</span></div><div class="row"><span>Holders</span><span>${marketData?.holders??'Needs market connection'}</span></div><div class="row"><span>Bonding curve</span><span>${marketData?.bondingCurvePct??'Needs market connection'}${typeof marketData?.bondingCurvePct==='number'?'%':''}</span></div><div class="progress"><div style="width:${Math.min(100,marketData?.bondingCurvePct??l.ownership)}%"></div></div></div>
       <div class="card"><h2>Your position</h2><div class="row"><span>Token positions</span><span>Holding</span></div><div class="row"><span>Top holders</span><span>${scanner?scanner.topHolderPct+'%':'Waiting for market data'}</span></div><div class="row"><span>Active automations</span><span>${jobs.filter(j=>j.status==='active').length}</span></div></div>
       <div class="card"><h2>Wallet activity</h2><div class="row"><span>My Wallets</span><span>${serverData.wallets.length}</span></div><div class="row"><span>Latest Trades</span><span>${jobs.reduce((n,j)=>n+j.actions,0)}</span></div><div class="row"><span>Holders and History</span><span>Available from the connected token scanner</span></div></div>
       <div class="actions"><button data-go="automations">Manage trading</button><button data-go="analytics">View analytics</button></div>`;
@@ -178,7 +181,7 @@
       state.launchError=error instanceof Error?error.message:'The launch could not be completed.';log(state.launchError);save();busy=false;go('review');
     }
   }
-  load();render();refreshServerState();setInterval(refreshServerState,10000);
+  load();render();refreshServerState();setInterval(()=>{refreshServerState();if(state.view==='workspace')refreshMarket();},10000);
 })();
 </script>
 </body>

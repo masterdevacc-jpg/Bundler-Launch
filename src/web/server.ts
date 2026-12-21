@@ -13,6 +13,7 @@ import { createAutomation, listAutomations, mutateAutomation } from "../automati
 import { runDueAutomations } from "../automation/engine.ts";
 import { createProductWallet, exportProductWallet, importProductWallet, listProductWallets, updateProductWallet } from "../wallet/registry.ts";
 import { simulateDetection } from "../detection/simulator.ts";
+import { readMarketSnapshot } from "../market/snapshot.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const HTML_PATH = resolve(ROOT, "simple-launch.html");
@@ -282,6 +283,11 @@ export function createWebServer(): ReturnType<typeof createServer> {
       if (request.method === "POST" && url.pathname === "/api/wallets/update") {
         const body = await readBody(request) as Record<string, unknown>;
         sendJson(response, 200, updateProductWallet(String(body.address ?? ""), body.name, body.group));
+        return;
+      }
+      const marketMatch = /^\/api\/market\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(url.pathname);
+      if (request.method === "GET" && marketMatch) {
+        sendJson(response, 200, await readMarketSnapshot(marketMatch[1]));
         return;
       }
       if (request.method === "POST" && url.pathname === "/api/detection") {
