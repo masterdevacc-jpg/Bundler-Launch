@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { Keypair } from "@solana/web3.js";
 import { readWalletRecords, writeWalletRecords } from "./secrets.ts";
+import { recordWalletMirror } from "../db/postgres.ts";
 
 type WalletRecord = {
   address: string;
@@ -23,6 +24,7 @@ function load(): WalletRecord[] {
 
 function save(wallets: WalletRecord[]): void {
   writeWalletRecords(registryPath(), wallets);
+  for (const wallet of wallets) void recordWalletMirror(publicWallet(wallet)).catch(() => false);
 }
 
 function publicWallet(wallet: WalletRecord): PublicWallet {

@@ -18,7 +18,7 @@ import { exitConfigs } from "../trading/exit.ts";
 import { launchWallets } from "../funding/targets.ts";
 import { sendTelegramAlert, telegramStatus } from "../alerts/telegram.ts";
 import { chainCapabilities } from "../chains/index.ts";
-import { postgresStatus, recordLaunchMirror } from "../db/postgres.ts";
+import { postgresStatus, recordLaunchMirror, recordScoreMirror } from "../db/postgres.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const HTML_PATH = resolve(ROOT, "simple-launch.html");
@@ -122,6 +122,7 @@ async function finishWithScanner(job: LaunchJob): Promise<void> {
     const reading = await readDetector(job.mint);
     assertDetectorReadable(reading);
     job.scanner = reading;
+    void recordScoreMirror(job.mint, { ...reading }).catch(() => false);
     const failure = scannerFailure(reading, job.input.ownership);
     if (failure) {
       job.status = "failed";

@@ -13,6 +13,7 @@ import { fetchTipFloorLamports } from "../bundle/tipfloor.ts";
 import { assertDetectorReadable, readDetector } from "../detector.ts";
 import type { AutomationJob } from "./policy.ts";
 import { listAutomations, saveAutomation } from "./store.ts";
+import { recordPnlMirror } from "../db/postgres.ts";
 
 let running = false;
 
@@ -148,6 +149,7 @@ export async function runDueAutomations(now = Date.now()): Promise<void> {
       } else {
         try {
           job.lastBundleId = await executeAutomation(job);
+          if (job.lastBundleId) void recordPnlMirror(job.config.walletAddress ?? "engine", job.config.mint, { jobId: job.id, kind: job.config.kind, bundleId: job.lastBundleId }).catch(() => false);
           job.lastError = null;
         } catch (error) {
           job.errors++;

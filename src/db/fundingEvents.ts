@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { recordFundingEventMirror } from "./postgres.ts";
 
 /**
  * Persistence for the funding graph. Every transfer we make while funding wallets is
@@ -43,6 +44,7 @@ export function recordFundingEdge(edge: FundingEdge): void {
   open()
     .prepare("INSERT INTO funding_events (ts, source, destination, lamports, signature, hop) VALUES (?, ?, ?, ?, ?, ?)")
     .run(edge.ts ?? Date.now(), edge.source, edge.destination, edge.lamports.toString(), edge.signature ?? null, edge.hop ?? null);
+  void recordFundingEventMirror({ ...edge, lamports: edge.lamports.toString() }).catch(() => false);
 }
 
 export type FundingEvent = {

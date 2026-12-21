@@ -39,8 +39,10 @@
 
 - Encrypted engine and product wallet secrets with AES-256-GCM, including transparent plaintext migration and at-rest/export tests; all 41 tests pass.
 
+- Completed optional PostgreSQL mirrors for wallets, funding events, scanner scores, and automation PnL in addition to launches; all 41 tests pass.
+
 ## In progress
-- Replace remaining analytics placeholders and complete PostgreSQL mirrors for wallets, funding events, scores, and PnL.
+- Replace remaining wallet/market analytics placeholders with live or locally derived data.
 
 ## Next
 - Connect the external accounts, contracts, and marketplace APIs listed in `docs/LOCAL_APP.md`; all local implementation and verification work is otherwise complete.

@@ -31,7 +31,7 @@ Set these only in the server environment, never in `simple-launch.html`:
 | `DEFADE_API_KEY` | Rotation and launch-tool fingerprints |
 | `HUSHER_API_KEY` and `HUSHER_PARTNER_APPROVED=true` | Husher private funding, distribution, and Batch & Collect after Commercial/Partner approval |
 | `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` | Launch/failure Telegram alerts |
-| `DATABASE_URL` | PostgreSQL launch mirroring |
+| `DATABASE_URL` | PostgreSQL launch, wallet, funding-event, score, and PnL mirroring |
 | `WALLET_MASTER_KEY` or `WALLET_KEY_FILE` | Optional external 32-byte wallet-encryption key or key-file path. A local server-only key is generated otherwise |
 
 Meteora DBC uses the verified SDK config-and-pool transaction builder. Uniswap V4 needs `EVM_RPC_URL` plus the approved contract address, ABI, function, and arguments for each transaction. Husher's aged-wallet marketplace needs a marketplace API; none is listed in the public Swagger reference.

@@ -1,5 +1,6 @@
 import { PublicKey } from "@solana/web3.js";
 import { assertDetectorReadable, readDetector, type DetectorReading } from "../detector.ts";
+import { recordScoreMirror } from "../db/postgres.ts";
 
 export type DetectionScore = {
   scorePct: number;
@@ -33,8 +34,12 @@ export function scoreDetection(reading: DetectorReading): DetectionScore {
 
 export async function simulateDetection(mint: string): Promise<DetectionScore> {
   new PublicKey(mint);
+  const record = (result: DetectionScore): DetectionScore => {
+    void recordScoreMirror(mint, result).catch(() => false);
+    return result;
+  };
   if (process.env.WEB_SIMULATION === "1") {
-    return scoreDetection({
+    return record(scoreDetection({
       bundlerPct: 0,
       snipersPct: 0,
       insidersPct: 0,
@@ -46,7 +51,7 @@ export async function simulateDetection(mint: string): Promise<DetectionScore> {
       launchTool: null,
       source: "simulation",
       note: "Simulated clean reading",
-    });
+    }));
   }
-  return scoreDetection(await readDetector(mint));
+  return record(scoreDetection(await readDetector(mint)));
 }
