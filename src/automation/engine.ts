@@ -14,6 +14,7 @@ import { assertDetectorReadable, readDetector } from "../detector.ts";
 import type { AutomationJob } from "./policy.ts";
 import { listAutomations, saveAutomation } from "./store.ts";
 import { recordPnlMirror } from "../db/postgres.ts";
+import { recordTradeOutcome } from "../pnl/store.ts";
 
 let running = false;
 
@@ -67,6 +68,8 @@ async function submitTrade(job: AutomationJob, side: "buy" | "sell"): Promise<st
   if (!curveInfo) throw new Error("Token bonding curve is unavailable.");
   const creator = new PublicKey(curveInfo.data.subarray(49, 81));
   const feeRecipient = await readFeeRecipient(connection);
+  const solBefore = BigInt(await connection.getBalance(wallet.publicKey));
+  const tokenBefore = await held(wallet.publicKey, mint);
   let instruction;
   if (side === "buy") {
     const feeBps = await readFeeBps(connection);
@@ -101,6 +104,13 @@ async function submitTrade(job: AutomationJob, side: "buy" | "sell"): Promise<st
   );
   const { bundleId } = await submitBundle([trade, tip]);
   if (!await waitForBundle(bundleId)) throw new Error("Trade bundle did not land.");
+  const solAfter = BigInt(await connection.getBalance(wallet.publicKey));
+  const tokenAfter = await held(wallet.publicKey, mint);
+  const outcome = recordTradeOutcome({
+    jobId: job.id, wallet: wallet.publicKey.toBase58(), mint: job.config.mint, kind: job.config.kind as "autoBuy" | "autoSell" | "volume", side,
+    solDeltaLamports: (solAfter - solBefore).toString(), tokenDelta: (tokenAfter - tokenBefore).toString(), bundleId,
+  });
+  void recordPnlMirror(outcome.wallet, outcome.mint, { ...outcome }).catch(() => false);
   return bundleId;
 }
 
@@ -145,11 +155,19 @@ export async function runDueAutomations(now = Date.now()): Promise<void> {
       if (job.nextActionAt > now) continue;
       if (process.env.WEB_SIMULATION === "1") {
         job.lastBundleId = job.config.kind === "sniperGuard" ? null : "simulated";
+        if (job.config.kind !== "sniperGuard") {
+          const side = job.config.kind === "autoBuy" ? "buy" : job.config.kind === "autoSell" ? "sell" : ((job.config.counterTrading ? job.actions + 1 : job.actions) % 2 === 0 ? "buy" : "sell");
+          const solDelta = side === "buy" ? -BigInt(Math.round(job.config.amountSol * 1_000_000_000)) : 1_000_000n;
+          const outcome = recordTradeOutcome({
+            jobId: job.id, wallet: job.config.walletAddress ?? "engine", mint: job.config.mint, kind: job.config.kind, side,
+            solDeltaLamports: solDelta.toString(), tokenDelta: side === "buy" ? "1" : "-1", bundleId: "simulated", timestamp: now,
+          });
+          void recordPnlMirror(outcome.wallet, outcome.mint, { ...outcome }).catch(() => false);
+        }
         job.lastError = null;
       } else {
         try {
           job.lastBundleId = await executeAutomation(job);
-          if (job.lastBundleId) void recordPnlMirror(job.config.walletAddress ?? "engine", job.config.mint, { jobId: job.id, kind: job.config.kind, bundleId: job.lastBundleId }).catch(() => false);
           job.lastError = null;
         } catch (error) {
           job.errors++;

@@ -57,8 +57,10 @@
 
 - Added chain/launchpad selection to the launch UI and API. Meteora DBC and Uniswap V4 now route through their adapters with mocked end-to-end prepare/compile/submit/confirm API tests; all 48 tests pass.
 
+- Added persistent realized trade outcomes and PnL summaries by wallet, token, and strategy, including actual trade-time SOL/token deltas and simulated API verification; all 49 tests pass.
+
 ## In progress
-- Replace action-count PnL with realized trade outcomes and investigate the remaining aged-wallet marketplace connection.
+- Resolve the remaining aged-wallet marketplace connection and perform final verification.
 
 ## Next
 - Connect the external accounts, contracts, and marketplace APIs listed in `docs/LOCAL_APP.md`; all local implementation and verification work is otherwise complete.

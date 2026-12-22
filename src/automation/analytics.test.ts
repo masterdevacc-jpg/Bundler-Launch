@@ -14,11 +14,13 @@ test("analytics derives strategy, wallet, token, recent activity, and performanc
   const sell = newAutomationJob("sell", parseAutomationConfig({ kind: "autoSell", mint, sellPercent: 50 }));
   sell.actions = 1;
   sell.lastActionAt = 10;
-  const summary = automationAnalytics([buy, sell]);
+  const summary = automationAnalytics([buy, sell], [{ id: "outcome", jobId: "buy", wallet, mint, kind: "autoBuy", side: "buy", solDeltaLamports: "-1000", tokenDelta: "1", bundleId: "bundle", timestamp: 20 }]);
   assert.equal(summary.totalActions, 3);
   assert.deepEqual(summary.byKind.autoBuy, { jobs: 1, actions: 2 });
   assert.equal(summary.byWallet[wallet], 2);
   assert.equal(summary.byMint[mint], 3);
+  assert.equal(summary.realizedPnlLamports, "-1000");
+  assert.equal(summary.byKindPnl.autoBuy, "-1000");
   assert.equal(summary.recent[0].id, "buy");
   const performance = walletAutomationPerformance([buy, sell], wallet);
   assert.equal(performance.jobs, 1);

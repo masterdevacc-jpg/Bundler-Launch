@@ -16,6 +16,7 @@ import { runDueAutomations } from "../automation/engine.ts";
 import { automationAnalytics, walletAutomationPerformance } from "../automation/analytics.ts";
 import { createProductWallet, exportProductWallet, importProductWallet, listProductWallets, updateProductWallet } from "../wallet/registry.ts";
 import { readWalletPortfolio } from "../wallet/analytics.ts";
+import { listTradeOutcomes } from "../pnl/store.ts";
 import { simulateDetection } from "../detection/simulator.ts";
 import { readHolderSnapshots, readMarketHistory, readMarketSnapshot } from "../market/snapshot.ts";
 import { exitConfigs } from "../trading/exit.ts";
@@ -425,7 +426,7 @@ export function createWebServer(): ReturnType<typeof createServer> {
         sendJson(response, 200, {
           launches: listLaunchJobs().map(publicJob),
           automations: listAutomations(),
-          automationAnalytics: automationAnalytics(listAutomations()),
+          automationAnalytics: automationAnalytics(listAutomations(), listTradeOutcomes()),
           wallets: listWallets(),
           integrations: { husher: husherStatus(), warmer: warmQueueStatus(), telegram: telegramStatus(), chains: chainCapabilities(), database: postgresStatus() },
         });

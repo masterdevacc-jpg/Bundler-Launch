@@ -37,10 +37,12 @@ test("web API starts a configured launch and reports completion without transact
   const previousSimulation = process.env.WEB_SIMULATION;
   const previousAutomationState = process.env.AUTOMATION_STATE;
   const previousWalletState = process.env.WALLET_REGISTRY_STATE;
+  const previousPnlState = process.env.PNL_STATE;
   const automationDirectory = mkdtempSync(join(tmpdir(), "bundler-web-automation-"));
   process.env.WEB_SIMULATION = "1";
   process.env.AUTOMATION_STATE = join(automationDirectory, "automations.json");
   process.env.WALLET_REGISTRY_STATE = join(automationDirectory, "wallets.json");
+  process.env.PNL_STATE = join(automationDirectory, "pnl.json");
   const server = createWebServer();
   await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
   const address = server.address();
@@ -57,6 +59,8 @@ test("web API starts a configured launch and reports completion without transact
     else process.env.AUTOMATION_STATE = previousAutomationState;
     if (previousWalletState === undefined) delete process.env.WALLET_REGISTRY_STATE;
     else process.env.WALLET_REGISTRY_STATE = previousWalletState;
+    if (previousPnlState === undefined) delete process.env.PNL_STATE;
+    else process.env.PNL_STATE = previousPnlState;
     if (jobId) rmSync(resolve(ROOT, "state", "web-launches", jobId), { recursive: true, force: true });
   });
 
@@ -115,7 +119,11 @@ test("web API starts a configured launch and reports completion without transact
   assert.equal(automation.status, 202);
   const automationRun = await fetch(`${base}/api/automations/run`, { method: "POST" });
   assert.equal(automationRun.status, 200);
-  assert.equal((await automationRun.json()).automations[0].status, "complete");
+  const automationResult = await automationRun.json();
+  assert.equal(automationResult.automations[0].status, "complete");
+  const analyticsAfterTrade = await fetch(`${base}/api/ui/state`);
+  const analyticsJson = await analyticsAfterTrade.json();
+  assert.equal(analyticsJson.automationAnalytics.realizedPnlLamports, "-10000000");
 
   const invalid = await fetch(`${base}/api/launches`, {
     method: "POST",

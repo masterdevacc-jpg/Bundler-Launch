@@ -1,10 +1,15 @@
 import { AUTOMATION_KINDS, type AutomationJob, type AutomationKind } from "./policy.ts";
+import { tradeOutcomeSummary, type TradeOutcome } from "../pnl/store.ts";
 
 export type AutomationAnalyticsSummary = {
   byKind: Record<AutomationKind, { jobs: number; actions: number }>;
   byWallet: Record<string, number>;
   byMint: Record<string, number>;
   totalActions: number;
+  realizedPnlLamports: string;
+  byKindPnl: Record<string, string>;
+  byWalletPnl: Record<string, string>;
+  byMintPnl: Record<string, string>;
   recent: Record<string, unknown>[];
 };
 
@@ -17,7 +22,7 @@ export type WalletAutomationPerformance = {
   recent: Record<string, unknown>[];
 };
 
-export function automationAnalytics(jobs: AutomationJob[]): AutomationAnalyticsSummary {
+export function automationAnalytics(jobs: AutomationJob[], outcomes: TradeOutcome[] = []): AutomationAnalyticsSummary {
   const byKind = Object.fromEntries(AUTOMATION_KINDS.map((kind) => {
     const matching = jobs.filter((job) => job.config.kind === kind);
     return [kind, { jobs: matching.length, actions: matching.reduce((sum, job) => sum + job.actions, 0) }];
@@ -27,8 +32,16 @@ export function automationAnalytics(jobs: AutomationJob[]): AutomationAnalyticsS
     result[group] = (result[group] ?? 0) + job.actions;
     return result;
   }, {});
+  const pnlBy = (key: (outcome: TradeOutcome) => string): Record<string, string> => {
+    const groups = new Set(outcomes.map(key));
+    return Object.fromEntries([...groups].map((group) => [group, tradeOutcomeSummary(outcomes.filter((outcome) => key(outcome) === group)).realizedPnlLamports]));
+  };
   return {
     byKind,
+    realizedPnlLamports: tradeOutcomeSummary(outcomes).realizedPnlLamports,
+    byKindPnl: pnlBy((outcome) => outcome.kind),
+    byWalletPnl: pnlBy((outcome) => outcome.wallet),
+    byMintPnl: pnlBy((outcome) => outcome.mint),
     byWallet: aggregate((job) => job.config.walletAddress ?? "automatic"),
     byMint: aggregate((job) => job.config.mint),
     totalActions: jobs.reduce((sum, job) => sum + job.actions, 0),

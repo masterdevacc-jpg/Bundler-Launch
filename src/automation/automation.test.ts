@@ -13,14 +13,18 @@ const mint = Keypair.generate().publicKey.toBase58();
 function isolated(t: test.TestContext): void {
   const previousState = process.env.AUTOMATION_STATE;
   const previousSimulation = process.env.WEB_SIMULATION;
+  const previousPnlState = process.env.PNL_STATE;
   const directory = mkdtempSync(join(tmpdir(), "bundler-automation-"));
   process.env.AUTOMATION_STATE = join(directory, "automations.json");
+  process.env.PNL_STATE = join(directory, "pnl.json");
   process.env.WEB_SIMULATION = "1";
   t.after(() => {
     if (previousState === undefined) delete process.env.AUTOMATION_STATE;
     else process.env.AUTOMATION_STATE = previousState;
     if (previousSimulation === undefined) delete process.env.WEB_SIMULATION;
     else process.env.WEB_SIMULATION = previousSimulation;
+    if (previousPnlState === undefined) delete process.env.PNL_STATE;
+    else process.env.PNL_STATE = previousPnlState;
   });
 }
 
