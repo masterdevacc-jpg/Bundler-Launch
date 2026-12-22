@@ -1,6 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { Keypair } from "@solana/web3.js";
+import { Wallet } from "ethers";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -19,8 +21,9 @@ import { readHolderSnapshots, readMarketHistory, readMarketSnapshot } from "../m
 import { exitConfigs } from "../trading/exit.ts";
 import { launchWallets } from "../funding/targets.ts";
 import { sendTelegramAlert, telegramStatus } from "../alerts/telegram.ts";
-import { chainCapabilities } from "../chains/index.ts";
+import { chainCapabilities, compile as compileChain, confirm as confirmChain, hasChainAdapterOverride, prepare as prepareChain, submit as submitChain } from "../chains/index.ts";
 import { submitMeteoraFeeClaim } from "../chains/meteoraFees.ts";
+import { uploadMetadata } from "../metadata.ts";
 import { postgresStatus, recordLaunchMirror, recordScoreMirror } from "../db/postgres.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -72,6 +75,8 @@ function publicJob(job: LaunchJob): Record<string, unknown> {
     symbol: job.input.symbol,
     ownership: job.input.ownership,
     style: job.input.style,
+    chain: job.input.chain,
+    pad: job.input.pad,
     mint: job.mint,
     simulated: job.simulated,
     message: job.message,
@@ -114,6 +119,21 @@ function scannerFailure(reading: DetectorReading, ownership: number): string | n
 }
 
 async function finishWithScanner(job: LaunchJob): Promise<void> {
+  if (process.env.WEB_SIMULATION === "1") {
+    job.status = "complete";
+    job.stage = 5;
+    job.message = `${job.input.pad} adapter test launch completed. No funds moved.`;
+    saveJob(job);
+    return;
+  }
+  if (job.input.chain === "evm") {
+    job.status = "complete";
+    job.stage = 5;
+    job.message = "Uniswap V4 transaction confirmed. Solana scanner checks do not apply.";
+    notifyJob(job);
+    saveJob(job);
+    return;
+  }
   if (!job.mint) {
     job.status = "failed";
     job.message = "The launch finished without a readable token address.";
@@ -197,7 +217,67 @@ function runLaunch(job: LaunchJob, configPath: string): void {
   });
 }
 
+async function chainPayload(job: LaunchJob, base: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const input = job.input;
+  let uri = process.env.WEB_SIMULATION === "1" ? `https://simulation.local/${input.symbol}.json` : typeof base.metadataUri === "string" ? base.metadataUri : "";
+  if (!uri) {
+    uri = await uploadMetadata({ name: input.name, symbol: input.symbol, description: input.name, imagePath: resolve(ROOT, "assets", "test.png") });
+  }
+  if (input.pad === "meteora-dbc") {
+    let payer: Keypair;
+    try { payer = launchWallets()[0] ?? Keypair.generate(); }
+    catch { payer = Keypair.generate(); }
+    const config = Keypair.generate();
+    const baseMint = Keypair.generate();
+    job.mint = baseMint.publicKey.toBase58();
+    return {
+      payerSecret: Array.from(payer.secretKey), configSecret: Array.from(config.secretKey), baseMintSecret: Array.from(baseMint.secretKey),
+      name: input.name, symbol: input.symbol, uri,
+    };
+  }
+  const privateKey = process.env.EVM_WALLET_PRIVATE_KEY?.trim() || (process.env.WEB_SIMULATION === "1" ? Wallet.createRandom().privateKey : "");
+  const abi = process.env.UNISWAP_V4_LAUNCH_ABI?.trim();
+  const functionName = process.env.UNISWAP_V4_LAUNCH_FUNCTION?.trim();
+  const to = process.env.UNISWAP_V4_LAUNCH_CONTRACT?.trim();
+  if (!privateKey || !abi || !functionName || !to) throw new Error("Uniswap V4 requires the approved ABI, function, contract, and EVM wallet private key.");
+  return { abi, functionName, args: [input.name, input.symbol, uri, input.ownership], to, privateKey };
+}
+
+async function runChainLaunch(job: LaunchJob, base: Record<string, unknown>): Promise<void> {
+  const useMock = hasChainAdapterOverride(job.input.pad);
+  job.simulated = process.env.WEB_SIMULATION === "1" && !useMock;
+  if (job.simulated) {
+    job.status = "complete";
+    job.stage = 5;
+    job.message = `${job.input.pad} test launch completed. No funds moved.`;
+    saveJob(job);
+    return;
+  }
+  job.status = "running";
+  job.stage = 1;
+  saveJob(job);
+  try {
+    const prepared = prepareChain({ chain: job.input.chain, pad: job.input.pad, payload: await chainPayload(job, base) });
+    job.stage = 2;
+    saveJob(job);
+    const compiled = await compileChain(prepared);
+    job.stage = 3;
+    saveJob(job);
+    const submission = await submitChain(compiled);
+    job.stage = 4;
+    saveJob(job);
+    await confirmChain(submission);
+    await finishWithScanner(job);
+  } catch (error) {
+    job.status = "failed";
+    job.message = error instanceof Error ? error.message : `The ${job.input.pad} launch stopped before completion.`;
+    notifyJob(job);
+    saveJob(job);
+  }
+}
+
 async function previewLaunch(input: SimpleLaunchInput): Promise<Record<string, unknown>> {
+  if (input.pad !== "pumpfun") return { projectedSupplyPct: input.ownership, totalCommittedSol: 0, withinBand: true, simulated: process.env.WEB_SIMULATION === "1" };
   if (process.env.WEB_SIMULATION === "1") return { projectedSupplyPct: input.ownership, totalCommittedSol: 0, withinBand: true, simulated: true };
   const id = randomUUID();
   const directory = resolve(JOB_ROOT, "previews", id);
@@ -223,7 +303,7 @@ async function previewLaunch(input: SimpleLaunchInput): Promise<Record<string, u
   });
 }
 
-function startLaunch(input: SimpleLaunchInput): LaunchJob {
+async function startLaunch(input: SimpleLaunchInput): Promise<LaunchJob> {
   const id = randomUUID();
   const directory = jobDirectory(id);
   mkdirSync(directory, { recursive: true });
@@ -244,7 +324,8 @@ function startLaunch(input: SimpleLaunchInput): LaunchJob {
     scanner: null,
   };
   saveJob(job);
-  runLaunch(job, configPath);
+  if (input.pad === "pumpfun") runLaunch(job, configPath);
+  else await runChainLaunch(job, base);
   return job;
 }
 
@@ -435,7 +516,7 @@ export function createWebServer(): ReturnType<typeof createServer> {
       }
       if (request.method === "POST" && url.pathname === "/api/launches") {
         const input = parseSimpleLaunchInput(await readBody(request));
-        const job = startLaunch(input);
+        const job = await startLaunch(input);
         sendJson(response, 202, publicJob(job));
         return;
       }

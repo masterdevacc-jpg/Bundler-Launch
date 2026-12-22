@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildLaunchConfig, parseSimpleLaunchInput } from "./launchConfig.ts";
 
-const input = { name: "Community Coin", symbol: "COMM", ownership: 15, style: "balanced" } as const;
+const input = { name: "Community Coin", symbol: "COMM", ownership: 15, style: "balanced", chain: "solana", pad: "pumpfun" } as const;
 
 test("simple launch input is normalized and validated", () => {
   assert.deepEqual(parseSimpleLaunchInput({ ...input, name: " Community Coin ", symbol: "comm" }), input);

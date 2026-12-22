@@ -7,8 +7,31 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { createWebServer } from "./server.ts";
+import { clearChainAdapterOverrides, registerChainAdapter } from "../chains/index.ts";
+import type { ChainAdapter, ChainRequest } from "../chains/types.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+
+function mockChainAdapter(pad: ChainRequest["pad"], calls: string[]): ChainAdapter {
+  return {
+    prepare(request) {
+      calls.push(`${pad}:prepare`);
+      return { ...request, adapter: pad };
+    },
+    async compile(request) {
+      calls.push(`${pad}:compile`);
+      return { ...request, engine: pad === "meteora-dbc" ? "meteora-dbc" : pad === "uniswap-v4" ? "uniswap-v4" : "existing-pumpfun-ladder", rawTransaction: "mock-transaction" };
+    },
+    async submit(request) {
+      calls.push(`${pad}:submit`);
+      return { id: `${pad}-transaction`, chain: request.chain, pad };
+    },
+    async confirm(submission) {
+      calls.push(`${pad}:confirm`);
+      return { ...submission, status: "confirmed" };
+    },
+  };
+}
 
 test("web API starts a configured launch and reports completion without transactions", async (t) => {
   const previousSimulation = process.env.WEB_SIMULATION;
@@ -26,6 +49,7 @@ test("web API starts a configured launch and reports completion without transact
   let jobId = "";
 
   t.after(async () => {
+    clearChainAdapterOverrides();
     await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
     if (previousSimulation === undefined) delete process.env.WEB_SIMULATION;
     else process.env.WEB_SIMULATION = previousSimulation;
@@ -139,4 +163,25 @@ test("web API starts a configured launch and reports completion without transact
   assert.equal(job.stage, 5);
   assert.equal(job.simulated, true);
   assert.match(job.message, /No funds moved/);
+
+  process.env.UNISWAP_V4_LAUNCH_ABI = "function createToken(string name,string symbol,string uri,uint256 ownership)";
+  process.env.UNISWAP_V4_LAUNCH_FUNCTION = "createToken";
+  process.env.UNISWAP_V4_LAUNCH_CONTRACT = "0x0000000000000000000000000000000000000001";
+  process.env.EVM_WALLET_PRIVATE_KEY = "0x0123456789012345678901234567890123456789012345678901234567890123";
+  for (const [chain, pad] of [["solana", "meteora-dbc"], ["evm", "uniswap-v4"]] as const) {
+    const calls: string[] = [];
+    registerChainAdapter(pad, mockChainAdapter(pad, calls));
+    const response = await fetch(`${base}/api/launches`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: `${pad} Token`, symbol: "ADAPT", ownership: 15, style: "balanced", chain, pad }),
+    });
+    const responseText = await response.text();
+    assert.equal(response.status, 202, responseText);
+    const adapterJob = JSON.parse(responseText);
+    assert.equal(adapterJob.status, "complete");
+    assert.equal(adapterJob.chain, chain);
+    assert.equal(adapterJob.pad, pad);
+    assert.deepEqual(calls, [`${pad}:prepare`, `${pad}:compile`, `${pad}:submit`, `${pad}:confirm`]);
+  }
 });

@@ -32,7 +32,23 @@ export function chainCapabilities(): Record<string, unknown>[] {
   ];
 }
 
+const overrides = new Map<ChainRequest["pad"], ChainAdapter>();
+
+export function registerChainAdapter(pad: ChainRequest["pad"], adapter: ChainAdapter): void {
+  overrides.set(pad, adapter);
+}
+
+export function clearChainAdapterOverrides(): void {
+  overrides.clear();
+}
+
+export function hasChainAdapterOverride(pad: ChainRequest["pad"]): boolean {
+  return overrides.has(pad);
+}
+
 function adapter(pad: ChainRequest["pad"]): ChainAdapter {
+  const override = overrides.get(pad);
+  if (override) return override;
   if (pad === "pumpfun") return pumpfun;
   if (pad === "meteora-dbc") return meteora;
   if (pad === "uniswap-v4") return uniswap;

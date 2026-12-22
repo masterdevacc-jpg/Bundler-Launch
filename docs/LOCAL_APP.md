@@ -29,6 +29,7 @@ Set these only in the server environment, never in `simple-launch.html`:
 | `HELIUS_URL` | Primary Solana RPC for real launches/trades |
 | `TRITON_URL` | Optional standby Solana RPC, used only when the primary request fails |
 | `EVM_RPC_URL` | Ethereum RPC for Uniswap V4 transactions |
+| `UNISWAP_V4_LAUNCH_ABI`, `UNISWAP_V4_LAUNCH_FUNCTION`, `UNISWAP_V4_LAUNCH_CONTRACT`, `EVM_WALLET_PRIVATE_KEY` | Approved Uniswap V4 token-launch contract and signing wallet |
 | `SOLANA_TRACKER_API_KEY` | Scanner and live market data |
 | `DEFADE_API_KEY` | Rotation and launch-tool fingerprints |
 | `HUSHER_API_KEY` and `HUSHER_PARTNER_APPROVED=true` | Husher private funding, distribution, and Batch & Collect after Commercial/Partner approval |

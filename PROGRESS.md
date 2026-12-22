@@ -55,8 +55,10 @@
 
 - Final verification complete: all 48 tests and typecheck pass, and every advanced automation/Husher/fee-claim UI control renders with zero browser console errors.
 
+- Added chain/launchpad selection to the launch UI and API. Meteora DBC and Uniswap V4 now route through their adapters with mocked end-to-end prepare/compile/submit/confirm API tests; all 48 tests pass.
+
 ## In progress
-- Nothing local. Only external accounts and services listed below remain to connect.
+- Replace action-count PnL with realized trade outcomes and investigate the remaining aged-wallet marketplace connection.
 
 ## Next
 - Connect the external accounts, contracts, and marketplace APIs listed in `docs/LOCAL_APP.md`; all local implementation and verification work is otherwise complete.

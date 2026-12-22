@@ -13,7 +13,7 @@
 <script>
 (() => {
   const KEY='simpleLaunchAppV1';
-  const defaults={view:'dashboard',form:{name:'',symbol:'',style:'balanced',ownership:15},launches:[],activity:[],selectedLaunch:null};
+  const defaults={view:'dashboard',form:{name:'',symbol:'',style:'balanced',ownership:15,chain:'solana',pad:'pumpfun'},launches:[],activity:[],selectedLaunch:null};
   let state=JSON.parse(JSON.stringify(defaults));
   let busy=false;
   let serverData={wallets:[],automations:[],launches:[],integrations:{husher:{services:{}},warmer:{planned:0,completed:0}}};
@@ -59,22 +59,23 @@
         <div class="range-head"><label for="ownership">How much should your wallets own?</label><span class="range-value" id="ownershipVal">${state.form.ownership}%</span></div>
         <input id="ownership" type="range" min="1" max="60" step="1" value="${state.form.ownership}">
         <p class="small">This includes every wallet used for the launch.</p>
+        <label for="chainPad">Chain and launchpad</label><select id="chainPad"><option value="solana:pumpfun" ${state.form.pad==='pumpfun'?'selected':''}>Solana · Pump.fun</option><option value="solana:meteora-dbc" ${state.form.pad==='meteora-dbc'?'selected':''}>Solana · Meteora DBC</option><option value="evm:uniswap-v4" ${state.form.pad==='uniswap-v4'?'selected':''}>Ethereum · Uniswap V4</option></select>
         <label for="style">Launch style</label><select id="style">${Object.entries(styleInfo).map(([k,v])=>`<option value="${k}" ${state.form.style===k?'selected':''}>${v.name}</option>`).join('')}</select>
         <p class="small" id="styleDesc">${styleInfo[state.form.style].desc}</p>
       </div>
       <div class="notice ${r.level==='warn'?'error':'success'}"><h3>${r.title}</h3><p>${r.body}</p></div>
-      <div class="card"><h3>Handled for you</h3><div class="row"><span>Wallets</span><span>Selected and checked automatically</span></div><div class="row"><span>Funding</span><span>Private, with no shared source</span></div><div class="row"><span>After purchase</span><span>${styleInfo[state.form.style].migration==='hold'?'Hold tokens; no reshuffling':'Automatic sell-and-rebuy cycles'}</span></div><div class="row"><span>Launchpad</span><span>Pump.fun</span></div></div>
+      <div class="card"><h3>Handled for you</h3><div class="row"><span>Wallets</span><span>Selected and checked automatically</span></div><div class="row"><span>Funding</span><span>Private, with no shared source</span></div><div class="row"><span>After purchase</span><span>${styleInfo[state.form.style].migration==='hold'?'Hold tokens; no reshuffling':'Automatic sell-and-rebuy cycles'}</span></div><div class="row"><span>Launchpad</span><span>${esc(state.form.chain)} · ${esc(state.form.pad)}</span></div></div>
       <div class="actions"><button class="primary" id="review" data-go="review" ${!state.form.name.trim()||!state.form.symbol.trim()?'disabled':''}>Review launch</button><button class="ghost" data-go="dashboard">Back</button></div>`;
   }
   function review(){
     const r=risk();
     return `<div class="hero"><h1>Review your launch</h1><p>Check the plain-English summary before starting.</p></div>
-      <div class="card"><div class="row"><span>Token</span><span>${esc(state.form.name)} (${esc(state.form.symbol.toUpperCase())})</span></div><div class="row"><span>Total ownership</span><span>${state.form.ownership}%</span></div><div class="row"><span>First purchase</span><span>Small developer buy</span></div><div class="row"><span>Remaining purchases</span><span>Spread over ${styleInfo[state.form.style].blocks} blocks</span></div><div class="row"><span>Wallet management</span><span>Automatic</span></div><div class="row"><span>After purchase</span><span>${styleInfo[state.form.style].migration==='hold'?'Hold tokens':'Automatic rotation'}</span></div></div>
+      <div class="card"><div class="row"><span>Token</span><span>${esc(state.form.name)} (${esc(state.form.symbol.toUpperCase())})</span></div><div class="row"><span>Total ownership</span><span>${state.form.ownership}%</span></div><div class="row"><span>Chain and launchpad</span><span>${esc(state.form.chain)} · ${esc(state.form.pad)}</span></div><div class="row"><span>First purchase</span><span>Small developer buy</span></div><div class="row"><span>Remaining purchases</span><span>Spread over ${styleInfo[state.form.style].blocks} blocks</span></div><div class="row"><span>Wallet management</span><span>Automatic</span></div><div class="row"><span>After purchase</span><span>${styleInfo[state.form.style].migration==='hold'?'Hold tokens':'Automatic rotation'}</span></div></div>
       <div class="notice ${r.level==='warn'?'error':'success'}"><h3>${r.title}</h3><p>${r.body}</p></div>
       ${state.launchError?`<div class="notice error"><h3>Launch not completed</h3><p>${esc(state.launchError)}</p></div>`:''}
       ${state.preview?.key===formKey()?`<div class="notice success"><h3>Preview ready</h3><p>Projected ownership ${state.preview.projectedSupplyPct}%. Estimated total ${state.preview.totalCommittedSol} SOL including fees and tips.</p></div>`:`<div class="notice"><h3>Preview required</h3><p>Check projected ownership and total cost before starting.</p></div>`}
       <div class="actions"><button id="previewLaunch">Preview launch cost</button><button class="primary" id="start" ${state.preview?.key!==formKey()?'disabled':''}>Start launch</button><button class="ghost" data-go="new">Edit details</button></div>
-      <p class="footer-note">Purchases run on Pump.fun. Wallets, private funding, and Safety checks are handled for you.</p>`;
+      <p class="footer-note">Purchases run on the selected launchpad. Wallets, private funding, and Safety checks are handled for you.</p>`;
   }
   function running(){
     return `<div class="hero"><h1>Running your launch</h1><p>Purchases and final Safety checks are being handled for you.</p></div><div class="card"><div class="progress"><div id="bar" style="width:0%"></div></div><div id="steps"></div></div>`;
@@ -153,7 +154,8 @@
       else go(v);
     }));
     root.querySelectorAll('[data-launch]').forEach(b=>b.addEventListener('click',()=>{state.selectedLaunch=b.dataset.launch;save();go('launchDetail');}));
-    const name=document.getElementById('name'),symbol=document.getElementById('symbol'),ownership=document.getElementById('ownership'),style=document.getElementById('style');
+    const name=document.getElementById('name'),symbol=document.getElementById('symbol'),ownership=document.getElementById('ownership'),style=document.getElementById('style'),chainPad=document.getElementById('chainPad');
+    if(chainPad)chainPad.addEventListener('change',e=>{const [chain,pad]=e.target.value.split(':');state.form.chain=chain;state.form.pad=pad;state.preview=null;save();go('new');});
     if(name) name.addEventListener('input',e=>{state.form.name=e.target.value;state.preview=null;save();document.getElementById('review').disabled=!state.form.name.trim()||!state.form.symbol.trim();});
     if(symbol) symbol.addEventListener('input',e=>{state.form.symbol=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'');e.target.value=state.form.symbol;state.preview=null;save();document.getElementById('review').disabled=!state.form.name.trim()||!state.form.symbol.trim();});
     if(ownership) ownership.addEventListener('input',e=>{state.form.ownership=Number(e.target.value);state.preview=null;document.getElementById('ownershipVal').textContent=state.form.ownership+'%';save();go('new');});
