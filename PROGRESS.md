@@ -50,8 +50,11 @@
 - Exposed market-cap limits, end conditions, wallet selection/whitelists, counter-trading, and automation presets in the UI.
 - Added Helius primary/Triton standby RPC failover with success and failure-path tests; all 47 tests pass.
 
+- Wired Husher private funding, distribution, and manual collection into server routes and Connections UI.
+- Added Meteora partner/creator fee claims with dev-wallet signing and mocked transaction tests; all 48 tests pass.
+
 ## In progress
-- Add remaining fee-claim and collection actions, then perform final verification.
+- Final repository and browser verification.
 
 ## Next
 - Connect the external accounts, contracts, and marketplace APIs listed in `docs/LOCAL_APP.md`; all local implementation and verification work is otherwise complete.

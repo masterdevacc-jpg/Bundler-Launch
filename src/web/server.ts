@@ -6,7 +6,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { assertDetectorReadable, readDetector, type DetectorReading } from "../detector.ts";
 import { buildLaunchConfig, parseSimpleLaunchInput, type SimpleLaunchInput } from "./launchConfig.ts";
-import { husherStatus } from "../integrations/husher.ts";
+import { createCollection, createPrivateFunding, distributeFunding, executeCollection, husherStatus } from "../integrations/husher.ts";
 import { main as processWarmQueue, warmQueueStatus } from "../funding/warm.ts";
 import { parseAutomationConfig } from "../automation/policy.ts";
 import { createAutomation, listAutomations, mutateAutomation } from "../automation/store.ts";
@@ -20,6 +20,7 @@ import { exitConfigs } from "../trading/exit.ts";
 import { launchWallets } from "../funding/targets.ts";
 import { sendTelegramAlert, telegramStatus } from "../alerts/telegram.ts";
 import { chainCapabilities } from "../chains/index.ts";
+import { submitMeteoraFeeClaim } from "../chains/meteoraFees.ts";
 import { postgresStatus, recordLaunchMirror, recordScoreMirror } from "../db/postgres.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -293,6 +294,50 @@ export function createWebServer(): ReturnType<typeof createServer> {
       if (request.method === "POST" && url.pathname === "/api/warmer") {
         if (process.env.WEB_SIMULATION !== "1") await processWarmQueue();
         sendJson(response, 200, { warmer: warmQueueStatus(), simulated: process.env.WEB_SIMULATION === "1" });
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/husher/fund") {
+        const body = await readBody(request) as Record<string, unknown>;
+        sendJson(response, 200, await createPrivateFunding({
+          send: String(body.send ?? "USDT"), sendNetwork: String(body.sendNetwork ?? "BSC"),
+          receive: "SOL", receiveNetwork: "SOL", amount: Number(body.amount), receiveAddress: String(body.receiveAddress ?? ""),
+        }));
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/husher/distribute") {
+        const body = await readBody(request) as Record<string, unknown>;
+        const recipients = Array.isArray(body.recipients) ? body.recipients.map((recipient) => {
+          const item = recipient as Record<string, unknown>;
+          return { address: String(item.address ?? ""), percent: Number(item.percent), timeDelay: Number(item.timeDelay ?? 0) };
+        }) : [];
+        sendJson(response, 200, await distributeFunding({
+          send: String(body.send ?? "USDT"), sendNetwork: String(body.sendNetwork ?? "BSC"),
+          receive: "SOL", receiveNetwork: "SOL", totalAmount: Number(body.totalAmount), recipients,
+        }));
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/husher/collect") {
+        const body = await readBody(request) as Record<string, unknown>;
+        sendJson(response, 200, await createCollection({
+          send: String(body.send ?? "SOL"), sendNetwork: "SOL", receive: String(body.receive ?? "USDT"),
+          receiveNetwork: String(body.receiveNetwork ?? "BSC"), addressCount: Number(body.addressCount), receiveAddress: String(body.receiveAddress ?? ""),
+        }));
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/husher/collect/execute") {
+        const body = await readBody(request) as Record<string, unknown>;
+        sendJson(response, 200, await executeCollection(String(body.orderId ?? "")));
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/fees/meteora/claim") {
+        const body = await readBody(request) as Record<string, unknown>;
+        const dev = launchWallets()[0];
+        if (!dev) throw new Error("No dev wallet is available for fee claims.");
+        const signature = await submitMeteoraFeeClaim({
+          pool: String(body.pool ?? ""), payerSecret: Array.from(dev.secretKey),
+          receiver: typeof body.receiver === "string" && body.receiver.trim() ? body.receiver.trim() : undefined,
+        });
+        sendJson(response, 200, { signature });
         return;
       }
       if (request.method === "GET" && url.pathname === "/api/ui/state") {
