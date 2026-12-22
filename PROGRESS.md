@@ -61,8 +61,10 @@
 
 - Added a proprietary aged-wallet marketplace fallback. Wallets require three completed warm actions and four days of history; purchases export keys and remove inventory. All 50 tests pass.
 
+- Final verification complete: chain/pad selection works through preview and launch, marketplace UI renders, all 50 tests and typecheck pass, and browser console is clean.
+
 ## In progress
-- Final full-spec browser and repository verification.
+- Nothing local. Only external accounts and services listed below remain to connect.
 
 ## Next
 - Connect the external accounts, contracts, and marketplace APIs listed in `docs/LOCAL_APP.md`; all local implementation and verification work is otherwise complete.
