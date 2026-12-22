@@ -47,8 +47,11 @@
 
 - Hardened migration recovery so pending buys preserve their delay targets across restarts, legacy pending buys receive a fresh delay, and state is isolated by mint; all 45 tests pass.
 
+- Exposed market-cap limits, end conditions, wallet selection/whitelists, counter-trading, and automation presets in the UI.
+- Added Helius primary/Triton standby RPC failover with success and failure-path tests; all 47 tests pass.
+
 ## In progress
-- Complete remaining automation UI controls and RPC resilience, then rerun final verification.
+- Add remaining fee-claim and collection actions, then perform final verification.
 
 ## Next
 - Connect the external accounts, contracts, and marketplace APIs listed in `docs/LOCAL_APP.md`; all local implementation and verification work is otherwise complete.
@@ -57,7 +60,7 @@
 - Real-position migration validation requires chain credentials and would send transactions; the current objective forbids spending or sending transactions, so validation will use mocked/local tests.
 - Husher live integration requires Commercial Partner approval and credentials not currently present in the repository. The aged-wallet marketplace also lacks a documented public API endpoint.
 - Meteora DBC uses the verified SDK config-and-pool transaction. Uniswap V4 uses the caller-approved ABI, function, contract, and EVM_RPC_URL. No layouts were guessed.
-- Live market data requires SOLANA_TRACKER_API_KEY; Telegram alerts require TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID. PostgreSQL mirroring requires DATABASE_URL.
+- Live market data requires SOLANA_TRACKER_API_KEY; Telegram alerts require TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID. PostgreSQL mirroring requires DATABASE_URL. TRITON_URL enables standby RPC failover.
 
 ## Decisions
 - Kept the existing launch engine unchanged.
