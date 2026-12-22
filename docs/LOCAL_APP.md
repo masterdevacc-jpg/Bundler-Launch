@@ -37,7 +37,7 @@ Set these only in the server environment, never in `simple-launch.html`:
 | `DATABASE_URL` | PostgreSQL launch, wallet, funding-event, score, and PnL mirroring |
 | `WALLET_MASTER_KEY` or `WALLET_KEY_FILE` | Optional external 32-byte wallet-encryption key or key-file path. A local server-only key is generated otherwise |
 
-Meteora DBC uses the verified SDK config-and-pool transaction builder. Uniswap V4 needs `EVM_RPC_URL` plus the approved contract address, ABI, function, and arguments for each transaction. Husher's aged-wallet marketplace needs a marketplace API; none is listed in the public Swagger reference.
+Meteora DBC uses the verified SDK config-and-pool transaction builder. Uniswap V4 needs `EVM_RPC_URL` plus the approved contract address, ABI, function, and arguments for each transaction. Husher's remote aged-wallet marketplace has no public Swagger endpoint. The app includes a proprietary fallback marketplace that lists warmed wallets after three completed actions and four days of history, then exports keys on purchase.
 
 ## Verification
 

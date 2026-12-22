@@ -78,6 +78,15 @@ export function exportProductWallet(address: string): { address: string; secret:
   return { address: wallet.address, secret: wallet.secret };
 }
 
+export function claimProductWallet(address: string): { address: string; secret: number[] } {
+  const wallets = load();
+  const index = wallets.findIndex((candidate) => candidate.address === address);
+  if (index < 0) throw new Error("Wallet not found.");
+  const [wallet] = wallets.splice(index, 1);
+  save(wallets);
+  return { address: wallet.address, secret: wallet.secret };
+}
+
 export function updateProductWallet(address: string, name?: unknown, group?: unknown): PublicWallet {
   const wallets = load();
   const wallet = wallets.find((candidate) => candidate.address === address);

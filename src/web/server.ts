@@ -16,6 +16,7 @@ import { runDueAutomations } from "../automation/engine.ts";
 import { automationAnalytics, walletAutomationPerformance } from "../automation/analytics.ts";
 import { createProductWallet, exportProductWallet, importProductWallet, listProductWallets, updateProductWallet } from "../wallet/registry.ts";
 import { readWalletPortfolio } from "../wallet/analytics.ts";
+import { listMarketplaceWallets, purchaseMarketplaceWallet } from "../wallet/marketplace.ts";
 import { listTradeOutcomes } from "../pnl/store.ts";
 import { simulateDetection } from "../detection/simulator.ts";
 import { readHolderSnapshots, readMarketHistory, readMarketSnapshot } from "../market/snapshot.ts";
@@ -422,12 +423,22 @@ export function createWebServer(): ReturnType<typeof createServer> {
         sendJson(response, 200, { signature });
         return;
       }
+      if (request.method === "GET" && url.pathname === "/api/marketplace/wallets") {
+        sendJson(response, 200, { wallets: listMarketplaceWallets() });
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/marketplace/wallets/purchase") {
+        const body = await readBody(request) as Record<string, unknown>;
+        sendJson(response, 200, purchaseMarketplaceWallet(String(body.address ?? "")));
+        return;
+      }
       if (request.method === "GET" && url.pathname === "/api/ui/state") {
         sendJson(response, 200, {
           launches: listLaunchJobs().map(publicJob),
           automations: listAutomations(),
           automationAnalytics: automationAnalytics(listAutomations(), listTradeOutcomes()),
           wallets: listWallets(),
+          marketplaceWallets: listMarketplaceWallets(),
           integrations: { husher: husherStatus(), warmer: warmQueueStatus(), telegram: telegramStatus(), chains: chainCapabilities(), database: postgresStatus() },
         });
         return;

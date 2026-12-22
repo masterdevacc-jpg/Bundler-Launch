@@ -13,7 +13,9 @@ import {
 import { connection } from "../rpc/connection.ts";
 import { launchWallets } from "./targets.ts";
 
-const STATE_PATH = process.env.WARM_STATE?.trim() || "state/warm_queue.json";
+function statePath(): string {
+  return process.env.WARM_STATE?.trim() || "state/warm_queue.json";
+}
 const MIN_ACTIONS = 3;
 const MAX_ACTIONS = 10;
 const MIN_DAYS = 4;
@@ -37,13 +39,13 @@ export type WarmAction = {
 type WarmState = Record<string, WarmAction[]>;
 
 function loadState(): WarmState {
-  if (!existsSync(STATE_PATH)) return {};
-  return JSON.parse(readFileSync(STATE_PATH, "utf8")) as WarmState;
+  if (!existsSync(statePath())) return {};
+  return JSON.parse(readFileSync(statePath(), "utf8")) as WarmState;
 }
 
 function saveState(state: WarmState): void {
-  mkdirSync(dirname(STATE_PATH), { recursive: true });
-  writeFileSync(STATE_PATH, JSON.stringify(state, null, 2));
+  mkdirSync(dirname(statePath()), { recursive: true });
+  writeFileSync(statePath(), JSON.stringify(state, null, 2));
 }
 
 export function warmQueueStatus(): Record<string, unknown> {
@@ -74,6 +76,16 @@ function randomAddress(): string {
 }
 
 /** 3-10 actions: the first batch is due now, the rest stay spread over a 4-14 day window. */
+export function agedWalletInventory(now = Date.now()): { address: string; ageDays: number; completedActions: number }[] {
+  const state = loadState();
+  return Object.entries(state).flatMap(([address, actions]) => {
+    const completed = actions.filter((action) => action.done && action.signature);
+    const firstAction = completed.reduce((earliest, action) => Math.min(earliest, action.dueTs), Number.MAX_SAFE_INTEGER);
+    if (completed.length < 3 || firstAction > now - 4 * DAY_MS) return [];
+    return [{ address, ageDays: Math.floor((now - firstAction) / DAY_MS), completedActions: completed.length }];
+  });
+}
+
 export function planWallet(): WarmAction[] {
   const count = randInt(MIN_ACTIONS, MAX_ACTIONS);
   const firstBatch = Math.max(1, Math.ceil(count / 3));
@@ -157,7 +169,7 @@ export async function main(): Promise<void> {
   }
 
   saveState(state);
-  console.log(`\nWarm-up queue processed (resumable; state in ${STATE_PATH}).`);
+  console.log(`\nWarm-up queue processed (resumable; state in ${statePath()}).`);
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {

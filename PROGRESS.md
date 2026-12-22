@@ -59,15 +59,17 @@
 
 - Added persistent realized trade outcomes and PnL summaries by wallet, token, and strategy, including actual trade-time SOL/token deltas and simulated API verification; all 49 tests pass.
 
+- Added a proprietary aged-wallet marketplace fallback. Wallets require three completed warm actions and four days of history; purchases export keys and remove inventory. All 50 tests pass.
+
 ## In progress
-- Resolve the remaining aged-wallet marketplace connection and perform final verification.
+- Final full-spec browser and repository verification.
 
 ## Next
 - Connect the external accounts, contracts, and marketplace APIs listed in `docs/LOCAL_APP.md`; all local implementation and verification work is otherwise complete.
 
 ## Blocked
 - Real-position migration validation requires chain credentials and would send transactions; the current objective forbids spending or sending transactions, so validation will use mocked/local tests.
-- Husher live integration requires Commercial Partner approval and credentials not currently present in the repository. The aged-wallet marketplace also lacks a documented public API endpoint.
+- Husher live integration requires Commercial Partner approval and credentials not currently present in the repository. Its remote aged-wallet marketplace lacks a public API, so the app uses the proprietary maturity-checked marketplace fallback.
 - Meteora DBC uses the verified SDK config-and-pool transaction. Uniswap V4 uses the caller-approved ABI, function, contract, and EVM_RPC_URL. No layouts were guessed.
 - Live market data requires SOLANA_TRACKER_API_KEY; Telegram alerts require TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID. PostgreSQL mirroring requires DATABASE_URL. TRITON_URL enables standby RPC failover.
 
