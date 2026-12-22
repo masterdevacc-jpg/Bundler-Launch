@@ -53,8 +53,10 @@
 - Wired Husher private funding, distribution, and manual collection into server routes and Connections UI.
 - Added Meteora partner/creator fee claims with dev-wallet signing and mocked transaction tests; all 48 tests pass.
 
+- Final verification complete: all 48 tests and typecheck pass, and every advanced automation/Husher/fee-claim UI control renders with zero browser console errors.
+
 ## In progress
-- Final repository and browser verification.
+- Nothing local. Only external accounts and services listed below remain to connect.
 
 ## Next
 - Connect the external accounts, contracts, and marketplace APIs listed in `docs/LOCAL_APP.md`; all local implementation and verification work is otherwise complete.
