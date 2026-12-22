@@ -60,6 +60,8 @@ test("migration submits one trade per bundle and persists staggered recovery sta
   assert.match(source, /const MAX_SELL_BPS = 3_500/);
   assert.match(source, /pendingBuyAmount: prior\.pendingBuyAmount \?\? null/);
   assert.match(source, /usedReplacements: prior\.usedReplacements \?\? \[\]/);
-  assert.match(source, /await waitBlocks\(delay\)/);
+  assert.match(source, /await waitBlocks\(timing\.delayBlocks\)/);
+  assert.match(source, /await waitBlocks\(remaining\)/, "resumed pending buys must wait their remaining delay");
+  assert.match(source, /prior\.mint === mint\.toBase58\(\)/, "state from another mint must not resume");
   assert.match(source, /for \(let attempt = 1; attempt <= 3; attempt\+\+\)[\s\S]*?await tradeTransaction\(/, "each retry must rebuild its transaction");
 });

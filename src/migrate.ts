@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { pathToFileURL } from "node:url";
 import { Keypair, PublicKey, VersionedTransaction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { connection } from "./rpc/connection.ts";
@@ -14,7 +15,8 @@ import { submitBundle, waitForBundle } from "./bundle/submit.ts";
 import { readFeeRecipient } from "./bundle/assemble.ts";
 import { assertDetectorReadable, DetectorReading, readDetector } from "./detector.ts";
 import { fetchTipFloorLamports } from "./bundle/tipfloor.ts";
-import { nextDelayBlocks, resolveMigrationConfig, ResolvedMigrationConfig } from "./migration/policy.ts";
+import { resolveMigrationConfig, ResolvedMigrationConfig } from "./migration/policy.ts";
+import { ensurePendingBuyTiming, remainingPendingBuyBlocks } from "./migration/recovery.ts";
 
 const STATE_PATH = process.env.MIGRATION_STATE?.trim() || "state/migration.json";
 const MAX_BUNDLES = 20;
@@ -30,6 +32,8 @@ type MigState = {
   drainedWallets: string[];
   usedReplacements: string[];
   pendingBuyAmount: string | null;
+  pendingBuySlot: number | null;
+  pendingBuyDelayBlocks: number | null;
   launchWindowBundlerPct: number | null;
   finalBundlerPct: number | null;
   netSupplyDriftPct: number | null;
@@ -46,7 +50,7 @@ type LaunchConfig = {
 function blankState(mint: PublicKey): MigState {
   return {
     mint: mint.toBase58(), bundleIndex: 0, soldTokens: "0", boughtTokens: "0",
-    drainedWallets: [], usedReplacements: [], pendingBuyAmount: null,
+    drainedWallets: [], usedReplacements: [], pendingBuyAmount: null, pendingBuySlot: null, pendingBuyDelayBlocks: null,
     launchWindowBundlerPct: null, finalBundlerPct: null, netSupplyDriftPct: null, haltReason: null,
   };
 }
@@ -179,8 +183,8 @@ async function main(): Promise<void> {
   const dev = launch[0];
   const creator = dev.publicKey;
   const prior = loadState(STATE_PATH);
-  const state: MigState = prior
-    ? { ...blankState(mint), ...prior, usedReplacements: prior.usedReplacements ?? [], pendingBuyAmount: prior.pendingBuyAmount ?? null }
+  const state: MigState = prior && prior.mint === mint.toBase58()
+    ? { ...blankState(mint), ...prior, usedReplacements: prior.usedReplacements ?? [], pendingBuyAmount: prior.pendingBuyAmount ?? null, pendingBuySlot: prior.pendingBuySlot ?? null, pendingBuyDelayBlocks: prior.pendingBuyDelayBlocks ?? null }
     : blankState(mint);
   saveState(state);
 
@@ -243,9 +247,25 @@ async function main(): Promise<void> {
         break;
       }
 
-      const delay = nextDelayBlocks(migration);
-      console.log(`waiting ${delay} blocks before replacement buy`);
-      await waitBlocks(delay);
+      const timing = ensurePendingBuyTiming(state, migration, await connection.getSlot("confirmed"));
+      state.pendingBuySlot = timing.slot;
+      state.pendingBuyDelayBlocks = timing.delayBlocks;
+      saveState(state);
+      console.log(`waiting ${timing.delayBlocks} blocks before replacement buy`);
+      await waitBlocks(timing.delayBlocks);
+    }
+
+    if (state.pendingBuyAmount !== null) {
+      const currentSlot = await connection.getSlot("confirmed");
+      const timing = ensurePendingBuyTiming(state, migration, currentSlot);
+      state.pendingBuySlot = timing.slot;
+      state.pendingBuyDelayBlocks = timing.delayBlocks;
+      const remaining = remainingPendingBuyBlocks(state, currentSlot);
+      if (remaining > 0) {
+        saveState(state);
+        console.log(`resuming replacement buy delay: ${remaining} blocks remaining`);
+        await waitBlocks(remaining);
+      }
     }
 
     const replacements = fleet.filter((wallet) => !state.usedReplacements.includes(wallet.publicKey.toBase58()));
@@ -273,6 +293,8 @@ async function main(): Promise<void> {
 
     state.boughtTokens = (BigInt(state.boughtTokens) + buyAmount).toString();
     state.pendingBuyAmount = null;
+    state.pendingBuySlot = null;
+    state.pendingBuyDelayBlocks = null;
     state.usedReplacements.push(replacement.publicKey.toBase58());
     state.bundleIndex++;
     updateDrift(state);
@@ -300,8 +322,10 @@ async function main(): Promise<void> {
   console.log(`state: ${STATE_PATH}`);
 }
 
-main().catch((error) => {
-  console.error("\nMigration failed:");
-  console.error(error instanceof Error ? error.message : error);
-  process.exit(1);
-});
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error("\nMigration failed:");
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  });
+}

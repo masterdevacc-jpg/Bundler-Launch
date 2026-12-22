@@ -45,8 +45,10 @@
 
 - Final browser verification rendered live market metrics, the price-history SVG, holder snapshots, and wallet portfolio details. All 43 tests and typecheck pass.
 
+- Hardened migration recovery so pending buys preserve their delay targets across restarts, legacy pending buys receive a fresh delay, and state is isolated by mint; all 45 tests pass.
+
 ## In progress
-- Nothing local. Only external accounts and services listed below remain to connect.
+- Complete remaining automation UI controls and RPC resilience, then rerun final verification.
 
 ## Next
 - Connect the external accounts, contracts, and marketplace APIs listed in `docs/LOCAL_APP.md`; all local implementation and verification work is otherwise complete.
