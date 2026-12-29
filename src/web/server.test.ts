@@ -38,11 +38,21 @@ test("web API starts a configured launch and reports completion without transact
   const previousAutomationState = process.env.AUTOMATION_STATE;
   const previousWalletState = process.env.WALLET_REGISTRY_STATE;
   const previousPnlState = process.env.PNL_STATE;
+  const previousFactoryState = process.env.FACTORY_STATE;
+  const previousFactoryWallets = process.env.FACTORY_WALLETS;
+  const previousFactoryActions = process.env.FACTORY_ACTIONS_STATE;
+  const previousFactoryUsage = process.env.FACTORY_USAGE_STATE;
+  const previousWarmState = process.env.WARM_STATE;
   const automationDirectory = mkdtempSync(join(tmpdir(), "bundler-web-automation-"));
   process.env.WEB_SIMULATION = "1";
   process.env.AUTOMATION_STATE = join(automationDirectory, "automations.json");
   process.env.WALLET_REGISTRY_STATE = join(automationDirectory, "wallets.json");
   process.env.PNL_STATE = join(automationDirectory, "pnl.json");
+  process.env.FACTORY_STATE = join(automationDirectory, "factory.json");
+  process.env.FACTORY_WALLETS = join(automationDirectory, "factory-wallets.json");
+  process.env.FACTORY_ACTIONS_STATE = join(automationDirectory, "factory-actions.json");
+  process.env.FACTORY_USAGE_STATE = join(automationDirectory, "factory-usage.json");
+  process.env.WARM_STATE = join(automationDirectory, "warm.json");
   const server = createWebServer();
   await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
   const address = server.address();
@@ -61,6 +71,16 @@ test("web API starts a configured launch and reports completion without transact
     else process.env.WALLET_REGISTRY_STATE = previousWalletState;
     if (previousPnlState === undefined) delete process.env.PNL_STATE;
     else process.env.PNL_STATE = previousPnlState;
+    if (previousFactoryState === undefined) delete process.env.FACTORY_STATE;
+    else process.env.FACTORY_STATE = previousFactoryState;
+    if (previousFactoryWallets === undefined) delete process.env.FACTORY_WALLETS;
+    else process.env.FACTORY_WALLETS = previousFactoryWallets;
+    if (previousFactoryActions === undefined) delete process.env.FACTORY_ACTIONS_STATE;
+    else process.env.FACTORY_ACTIONS_STATE = previousFactoryActions;
+    if (previousFactoryUsage === undefined) delete process.env.FACTORY_USAGE_STATE;
+    else process.env.FACTORY_USAGE_STATE = previousFactoryUsage;
+    if (previousWarmState === undefined) delete process.env.WARM_STATE;
+    else process.env.WARM_STATE = previousWarmState;
     if (jobId) rmSync(resolve(ROOT, "state", "web-launches", jobId), { recursive: true, force: true });
   });
 
@@ -95,6 +115,14 @@ test("web API starts a configured launch and reports completion without transact
   assert.equal(detection.status, 200);
   assert.equal((await detection.json()).scorePct, 0);
 
+  const factory = await fetch(`${base}/api/factory`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ count: 3 }),
+  });
+  assert.equal(factory.status, 201);
+  assert.equal((await factory.json()).wallets, 3);
+
   const createdWallet = await fetch(`${base}/api/wallets/create`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -109,7 +137,7 @@ test("web API starts a configured launch and reports completion without transact
   assert.equal((await walletAnalytics.json()).solLamports, "0");
   const uiState = await fetch(`${base}/api/ui/state`);
   assert.equal(uiState.status, 200);
-  assert.equal((await uiState.json()).wallets.length, 1);
+  assert.equal((await uiState.json()).wallets.length, 4);
 
   const automation = await fetch(`${base}/api/automations`, {
     method: "POST",

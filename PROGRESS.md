@@ -63,8 +63,12 @@
 
 - Final verification complete: chain/pad selection works through preview and launch, marketplace UI renders, all 50 tests and typecheck pass, and browser console is clean.
 
+- Documented Husher marketplace tiers/funding-gap research and the user-selected 100-wallet factory profile in `docs/WALLET_FACTORY.md`.
+
+- Built the proprietary 100-wallet factory with mixed tiers/cohorts, minimum viable funding, 30-minute staggered hops, encrypted inventory, warm-worker integration, reusable exports with usage history, marketplace, and Connections UI. All 55 tests pass.
+
 ## In progress
-- Nothing local. Only external accounts and services listed below remain to connect.
+- Verify factory funding and warm-up activity with real RPC/treasury credentials when available, then perform final verification.
 
 ## Next
 - Connect the external accounts, contracts, and marketplace APIs listed in `docs/LOCAL_APP.md`; all local implementation and verification work is otherwise complete.
@@ -73,7 +77,7 @@
 - Real-position migration validation requires chain credentials and would send transactions; the current objective forbids spending or sending transactions, so validation will use mocked/local tests.
 - Husher live integration requires Commercial Partner approval and credentials not currently present in the repository. Its remote aged-wallet marketplace lacks a public API, so the app uses the proprietary maturity-checked marketplace fallback.
 - Meteora DBC uses the verified SDK config-and-pool transaction. Uniswap V4 uses the caller-approved ABI, function, contract, and EVM_RPC_URL. No layouts were guessed.
-- Live market data requires SOLANA_TRACKER_API_KEY; Telegram alerts require TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID. PostgreSQL mirroring requires DATABASE_URL. TRITON_URL enables standby RPC failover.
+- Live market data requires SOLANA_TRACKER_API_KEY; Telegram alerts require TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID. PostgreSQL mirroring requires DATABASE_URL. TRITON_URL enables standby RPC failover. Real factory funding/warm-up requires TREASURY_SECRET and Solana RPC credentials.
 
 ## Decisions
 - Kept the existing launch engine unchanged.

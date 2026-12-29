@@ -1,0 +1,72 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { Keypair } from "@solana/web3.js";
+
+export const DAY_MS = 86_400_000;
+const MIN_ACTIONS = 3;
+const MAX_ACTIONS = 10;
+const MIN_DAYS = 4;
+const MAX_DAYS = 14;
+
+export type ActionType = "sol-transfer" | "dust" | "swap";
+export type WarmAction = {
+  id: string;
+  type: ActionType;
+  dueTs: number;
+  amount: number;
+  to?: string;
+  done: boolean;
+  signature?: string;
+};
+export type WarmState = Record<string, WarmAction[]>;
+
+function statePath(): string {
+  return process.env.WARM_STATE?.trim() || "state/warm_queue.json";
+}
+
+export function loadWarmState(): WarmState {
+  if (!existsSync(statePath())) return {};
+  return JSON.parse(readFileSync(statePath(), "utf8")) as WarmState;
+}
+
+export function saveWarmState(state: WarmState): void {
+  mkdirSync(dirname(statePath()), { recursive: true });
+  writeFileSync(statePath(), JSON.stringify(state, null, 2));
+}
+
+export function walletWarmActions(address: string): WarmAction[] {
+  return loadWarmState()[address] ?? [];
+}
+
+function randInt(min: number, max: number): number {
+  return min + Math.floor(Math.random() * (max - min + 1));
+}
+
+function randomAddress(): string {
+  return Keypair.generate().publicKey.toBase58();
+}
+
+/** 3-10 actions: the first batch is due now, the rest stay spread over a 4-14 day window. */
+export function planWallet(): WarmAction[] {
+  const count = randInt(MIN_ACTIONS, MAX_ACTIONS);
+  const firstBatch = Math.max(1, Math.ceil(count / 3));
+  const span = randInt(MIN_DAYS, MAX_DAYS) * DAY_MS;
+  const now = Date.now();
+  const swapAt = randInt(0, count - 1);
+
+  return Array.from({ length: count }, (_, i) => {
+    const dueTs = i < firstBatch ? now : now + Math.floor(Math.random() * span);
+    if (i === swapAt) {
+      return { id: `${dueTs}-swap-${i}`, type: "swap", dueTs, amount: randInt(2_000_000, 8_000_000), done: false };
+    }
+    const dust = Math.random() < 0.5;
+    return {
+      id: `${dueTs}-${dust ? "dust" : "transfer"}-${i}`,
+      type: dust ? "dust" : "sol-transfer",
+      dueTs,
+      amount: dust ? randInt(1_000, 50_000) : randInt(200_000, 2_000_000),
+      to: randomAddress(),
+      done: false,
+    };
+  });
+}

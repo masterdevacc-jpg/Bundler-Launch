@@ -1,55 +1,25 @@
 import "dotenv/config";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
-import {
-  Keypair,
-  PublicKey,
-  SystemProgram,
-  Transaction,
-  VersionedTransaction,
-  sendAndConfirmTransaction,
-} from "@solana/web3.js";
+import { Keypair, PublicKey, SystemProgram, Transaction, VersionedTransaction, sendAndConfirmTransaction } from "@solana/web3.js";
 import { connection } from "../rpc/connection.ts";
 import { launchWallets } from "./targets.ts";
+import { DAY_MS, loadWarmState, planWallet, saveWarmState, walletWarmActions } from "./warmPlanning.ts";
+import { loadFactoryKeypairs, loadFactoryWarmActions } from "./factory.ts";
 
-function statePath(): string {
-  return process.env.WARM_STATE?.trim() || "state/warm_queue.json";
-}
-const MIN_ACTIONS = 3;
-const MAX_ACTIONS = 10;
-const MIN_DAYS = 4;
-const MAX_DAYS = 14;
-const DAY_MS = 86_400_000;
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const JUP_QUOTE = "https://lite-api.jup.ag/swap/v1/quote";
 const JUP_SWAP = "https://lite-api.jup.ag/swap/v1/swap";
 
-type ActionType = "sol-transfer" | "dust" | "swap";
-export type WarmAction = {
-  id: string;
-  type: ActionType;
-  dueTs: number;
-  amount: number;
-  to?: string;
-  done: boolean;
-  signature?: string;
-};
-type WarmState = Record<string, WarmAction[]>;
+export type { WarmAction } from "./warmPlanning.ts";
+export { planWallet, walletWarmActions } from "./warmPlanning.ts";
 
-function loadState(): WarmState {
-  if (!existsSync(statePath())) return {};
-  return JSON.parse(readFileSync(statePath(), "utf8")) as WarmState;
-}
-
-function saveState(state: WarmState): void {
-  mkdirSync(dirname(statePath()), { recursive: true });
-  writeFileSync(statePath(), JSON.stringify(state, null, 2));
+function statePath(): string {
+  return process.env.WARM_STATE?.trim() || "state/warm_queue.json";
 }
 
 export function warmQueueStatus(): Record<string, unknown> {
-  const state = loadState();
+  const state = loadWarmState();
   const wallets = Object.entries(state).map(([address, actions]) => ({
     address,
     planned: actions.length,
@@ -67,17 +37,12 @@ export function warmQueueStatus(): Record<string, unknown> {
   };
 }
 
-function randInt(min: number, max: number): number {
-  return min + Math.floor(Math.random() * (max - min + 1));
-}
-
 function randomAddress(): string {
   return Keypair.generate().publicKey.toBase58();
 }
 
-/** 3-10 actions: the first batch is due now, the rest stay spread over a 4-14 day window. */
 export function agedWalletInventory(now = Date.now()): { address: string; ageDays: number; completedActions: number }[] {
-  const state = loadState();
+  const state = loadWarmState();
   return Object.entries(state).flatMap(([address, actions]) => {
     const completed = actions.filter((action) => action.done && action.signature);
     const firstAction = completed.reduce((earliest, action) => Math.min(earliest, action.dueTs), Number.MAX_SAFE_INTEGER);
@@ -86,44 +51,15 @@ export function agedWalletInventory(now = Date.now()): { address: string; ageDay
   });
 }
 
-export function planWallet(): WarmAction[] {
-  const count = randInt(MIN_ACTIONS, MAX_ACTIONS);
-  const firstBatch = Math.max(1, Math.ceil(count / 3));
-  const span = randInt(MIN_DAYS, MAX_DAYS) * DAY_MS;
-  const now = Date.now();
-  const swapAt = randInt(0, count - 1);
-
-  return Array.from({ length: count }, (_, i) => {
-    // First batch: due immediately. Later batches: a random point over the next 4-14 days.
-    const dueTs = i < firstBatch ? now : now + Math.floor(Math.random() * span);
-    if (i === swapAt) {
-      return { id: `${dueTs}-swap-${i}`, type: "swap", dueTs, amount: randInt(2_000_000, 8_000_000), done: false };
-    }
-    const dust = Math.random() < 0.5;
-    return {
-      id: `${dueTs}-${dust ? "dust" : "transfer"}-${i}`,
-      type: dust ? "dust" : "sol-transfer",
-      dueTs,
-      amount: dust ? randInt(1_000, 50_000) : randInt(200_000, 2_000_000),
-      to: randomAddress(),
-      done: false,
-    };
-  });
-}
-
 async function transfer(wallet: Keypair, to: PublicKey, lamports: number): Promise<string> {
   const tx = new Transaction().add(SystemProgram.transfer({ fromPubkey: wallet.publicKey, toPubkey: to, lamports }));
   return sendAndConfirmTransaction(connection, tx, [wallet], { commitment: "confirmed" });
 }
 
-/** One small SOL -> USDC swap via Jupiter, so the wallet has a real swap in its history. */
 async function jupiterSwap(wallet: Keypair, lamports: number): Promise<string> {
-  const quoteRes = await fetch(
-    `${JUP_QUOTE}?inputMint=${SOL_MINT}&outputMint=${USDC_MINT}&amount=${lamports}&slippageBps=100&restrictIntermediateTokens=true`,
-  );
+  const quoteRes = await fetch(`${JUP_QUOTE}?inputMint=${SOL_MINT}&outputMint=${USDC_MINT}&amount=${lamports}&slippageBps=100&restrictIntermediateTokens=true`);
   if (!quoteRes.ok) throw new Error(`Jupiter quote failed (HTTP ${quoteRes.status})`);
   const quote = await quoteRes.json();
-
   const swapRes = await fetch(JUP_SWAP, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -131,7 +67,6 @@ async function jupiterSwap(wallet: Keypair, lamports: number): Promise<string> {
   });
   if (!swapRes.ok) throw new Error(`Jupiter swap failed (HTTP ${swapRes.status})`);
   const { swapTransaction } = (await swapRes.json()) as { swapTransaction: string };
-
   const tx = VersionedTransaction.deserialize(Buffer.from(swapTransaction, "base64"));
   tx.sign([wallet]);
   const signature = await connection.sendRawTransaction(tx.serialize(), { skipPreflight: true });
@@ -140,8 +75,14 @@ async function jupiterSwap(wallet: Keypair, lamports: number): Promise<string> {
 }
 
 export async function main(): Promise<void> {
-  const wallets = launchWallets();
-  const state = loadState();
+  let launch: Keypair[] = [];
+  try { launch = launchWallets(); } catch { launch = []; }
+  const wallets = [...launch, ...loadFactoryKeypairs()];
+  const factoryActions = loadFactoryWarmActions();
+  const state = loadWarmState();
+  for (const [address, actions] of Object.entries(factoryActions)) {
+    if (!state[address] && actions.length > 0) state[address] = actions;
+  }
   const now = Date.now();
 
   for (const wallet of wallets) {
@@ -164,11 +105,11 @@ export async function main(): Promise<void> {
       } catch (err) {
         console.log(`  ${address}  ${action.type}  failed: ${err instanceof Error ? err.message : err}`);
       }
-      saveState(state);
+      saveWarmState(state);
     }
   }
 
-  saveState(state);
+  saveWarmState(state);
   console.log(`\nWarm-up queue processed (resumable; state in ${statePath()}).`);
 }
 

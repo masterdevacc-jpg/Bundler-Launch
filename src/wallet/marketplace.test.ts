@@ -30,6 +30,8 @@ test("aged-wallet marketplace lists and sells only matured warm wallets", (t) =>
   assert.equal(inventory[0].completedActions, 3);
   const purchased = purchaseMarketplaceWallet(wallet.address);
   assert.equal(purchased.secret.length, 64);
-  assert.equal(listMarketplaceWallets().length, 0);
-  assert.equal(listProductWallets().length, 0);
+  assert.equal(listMarketplaceWallets().length, 1);
+  assert.equal(listProductWallets().length, 1);
+  const reused = purchaseMarketplaceWallet(wallet.address);
+  assert.deepEqual(reused, purchased);
 });

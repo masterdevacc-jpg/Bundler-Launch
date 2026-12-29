@@ -10,6 +10,8 @@ import { assertDetectorReadable, readDetector, type DetectorReading } from "../d
 import { buildLaunchConfig, parseSimpleLaunchInput, type SimpleLaunchInput } from "./launchConfig.ts";
 import { createCollection, createPrivateFunding, distributeFunding, executeCollection, husherStatus } from "../integrations/husher.ts";
 import { main as processWarmQueue, warmQueueStatus } from "../funding/warm.ts";
+import { createFactoryBatch, factoryStatus, listFactoryPublicWallets } from "../funding/factory.ts";
+import { fundFactoryBatch } from "../funding/factoryFunding.ts";
 import { parseAutomationConfig } from "../automation/policy.ts";
 import { createAutomation, listAutomations, mutateAutomation } from "../automation/store.ts";
 import { runDueAutomations } from "../automation/engine.ts";
@@ -351,7 +353,7 @@ function listWallets(): Record<string, unknown>[] {
       // Optional engine wallet files.
     }
   }
-  return [...listProductWallets(), ...engine];
+  return [...listProductWallets(), ...listFactoryPublicWallets(), ...engine];
 }
 
 function loadJob(id: string): LaunchJob | null {
@@ -371,7 +373,21 @@ export function createWebServer(): ReturnType<typeof createServer> {
         return;
       }
       if (request.method === "GET" && url.pathname === "/api/integrations") {
-        sendJson(response, 200, { husher: husherStatus(), warmer: warmQueueStatus(), telegram: telegramStatus(), chains: chainCapabilities(), database: postgresStatus() });
+        sendJson(response, 200, { husher: husherStatus(), warmer: warmQueueStatus(), factory: factoryStatus(), telegram: telegramStatus(), chains: chainCapabilities(), database: postgresStatus() });
+        return;
+      }
+      if (request.method === "GET" && url.pathname === "/api/factory") {
+        sendJson(response, 200, factoryStatus());
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/factory") {
+        const body = await readBody(request) as Record<string, unknown>;
+        createFactoryBatch(body.count === undefined ? 100 : Number(body.count));
+        sendJson(response, 201, factoryStatus());
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/factory/fund") {
+        sendJson(response, 200, await fundFactoryBatch());
         return;
       }
       if (request.method === "POST" && url.pathname === "/api/warmer") {
@@ -439,7 +455,7 @@ export function createWebServer(): ReturnType<typeof createServer> {
           automationAnalytics: automationAnalytics(listAutomations(), listTradeOutcomes()),
           wallets: listWallets(),
           marketplaceWallets: listMarketplaceWallets(),
-          integrations: { husher: husherStatus(), warmer: warmQueueStatus(), telegram: telegramStatus(), chains: chainCapabilities(), database: postgresStatus() },
+          integrations: { husher: husherStatus(), warmer: warmQueueStatus(), factory: factoryStatus(), telegram: telegramStatus(), chains: chainCapabilities(), database: postgresStatus() },
         });
         return;
       }

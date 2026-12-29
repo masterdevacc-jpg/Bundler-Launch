@@ -1,0 +1,51 @@
+# Proprietary wallet factory
+
+## User-selected production profile
+
+- Initial batch: **100 Solana wallets**.
+- Age cohorts: ready-soon, 4–14 days, and 30+ days.
+- Funding: minimum viable amount calculated from each wallet's planned activity plus a small launch reserve, not a flat 0.02–0.05 SOL.
+- Storage: AES-256-GCM encrypted internal inventory with controlled export.
+- Usage: reusable wallets, with usage history rather than one-time removal on export.
+- Execution: limited workers and a 30-minute funding gap to reduce time-node clustering.
+
+## Husher marketplace research
+
+Public Husher documentation does not disclose an exact transaction recipe. Current marketplace material and partner documentation do disclose:
+
+- Tier 0: funding only.
+- Tier 1: funding plus on-chain activity.
+- Tier 2: activity plus token holdings.
+- Funding age, balance, transaction count, activity region, and trader-persona metadata.
+- CEX/exchange funding and one-time key delivery.
+- A recommended 30-minute funding gap to reduce time-node clustering.
+- Bulk purchase, naming/grouping, optional top-up, and randomized/custom splits with delays.
+
+Sources checked:
+
+- https://marketplace.husher.io/
+- https://axiompro.app/guide/deposits-withdrawals/multiple-wallets/
+- https://axiompro.app/guide/deposits-withdrawals/husher/
+- https://docs.proxima.tools/wallets/marketplace
+- https://docs.sumo.trade/wallets/wallet-marketplace
+
+## Implementation mapping
+
+- `fundingOnly`: Tier 0 inventory, eligible only after its funding-age requirement.
+- `active`: Tier 1 inventory, using the existing 3–10 varied transfer/dust actions and one Jupiter swap.
+- `holder`: Tier 2 inventory; the Jupiter SOL→USDC purchase is retained as a token holding rather than immediately sold.
+- Age cohorts use different schedule offsets and readiness requirements. The existing immediate first batch is preserved for active/holder profiles.
+- Funding uses unique single-use hops and exact per-wallet activity estimates plus a small reserve.
+- Funding timestamps are staggered by at least 30 minutes.
+- Inventory exports do not delete wallets. Every controlled export records usage so wallets can be reused.
+- No real transactions are sent by planning or tests.
+
+## Key files
+
+- `src/funding/factory.ts`: batch profiles, encrypted inventory, readiness, reusable export, usage history.
+- `src/funding/factoryFunding.ts`: minimum viable single-use-hop funding with scheduled resume.
+- `src/funding/warmPlanning.ts`: shared action planning/state for factory and launch wallets.
+- `src/funding/warm.ts`: existing worker now includes factory wallets and actions.
+- `src/wallet/marketplace.ts`: combines product and factory inventory without deleting reusable wallets.
+- `src/web/server.ts`: `/api/factory`, `/api/factory/fund`, `/api/factory` status, and marketplace routes.
+- `simple-launch.html`: factory creation, funding, inventory/readiness, and export UI.
