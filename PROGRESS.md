@@ -84,6 +84,7 @@
 - Live Husher status returned HTTP 200 and Helius returned a current slot. Funding attempts then failed: the initial small private order returned `Minimum amount 0.19936866 SOL`; full/small multi-orders and a 0.2 SOL private order all returned `Please reload and try again`. No deposits were sent. Activate the API key and Commercial/Partner order access in Husher Account → API Management, then resume `fundFactoryBatch()`.
 - Follow-up after the user enabled the key: direct order creation returns HTTP 403 with `Invalid or inactive API key` / `API_KEY_INVALID`; bearer auth returns HTTP 401 `API_KEY_MISSING`, confirming `x-api-key` is required. The key still needs valid order permission or regeneration. No orders or deposits were created.
 - The `bundler-factory` external user was created successfully (HTTP 201) and attached to subsequent requests, but standard/private/multi order creation still returns HTTP 403 `API_KEY_INVALID`. An active personal key is not sufficient; Commercial/Partner order access is still required.
+- Browser Multi Exchange import succeeded for all 20 recipients with 30-minute delays. Order creation through the browser then returned `ACCESS_DENIED` for both Husher and Binance providers; API returned `API_KEY_INVALID`. No deposit address or funds moved.
 
 ## Decisions
 - Kept the existing launch engine unchanged.
