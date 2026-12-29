@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { Keypair } from "@solana/web3.js";
 
@@ -31,8 +31,11 @@ export function loadWarmState(): WarmState {
 }
 
 export function saveWarmState(state: WarmState): void {
-  mkdirSync(dirname(statePath()), { recursive: true });
-  writeFileSync(statePath(), JSON.stringify(state, null, 2));
+  const path = statePath();
+  const temporary = `${path}.${process.pid}.tmp`;
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(temporary, JSON.stringify(state, null, 2));
+  renameSync(temporary, path);
 }
 
 export function walletWarmActions(address: string): WarmAction[] {
