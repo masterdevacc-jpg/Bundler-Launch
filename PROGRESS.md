@@ -82,6 +82,7 @@
 - Meteora DBC uses the verified SDK config-and-pool transaction. Uniswap V4 uses the caller-approved ABI, function, contract, and EVM_RPC_URL. No layouts were guessed.
 - Live market data requires SOLANA_TRACKER_API_KEY; Telegram alerts require TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID. PostgreSQL mirroring requires DATABASE_URL. TRITON_URL enables standby RPC failover. Real factory funding/warm-up requires TREASURY_SECRET, HUSHER_API_KEY with HUSHER_PARTNER_APPROVED=true, and Solana RPC credentials; none are currently configured.
 - Live Husher status returned HTTP 200 and Helius returned a current slot. Funding attempts then failed: the initial small private order returned `Minimum amount 0.19936866 SOL`; full/small multi-orders and a 0.2 SOL private order all returned `Please reload and try again`. No deposits were sent. Activate the API key and Commercial/Partner order access in Husher Account → API Management, then resume `fundFactoryBatch()`.
+- Follow-up after the user enabled the key: direct order creation returns HTTP 403 with `Invalid or inactive API key` / `API_KEY_INVALID`; bearer auth returns HTTP 401 `API_KEY_MISSING`, confirming `x-api-key` is required. The key still needs valid order permission or regeneration. No orders or deposits were created.
 
 ## Decisions
 - Kept the existing launch engine unchanged.
