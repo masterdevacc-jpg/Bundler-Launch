@@ -6,6 +6,7 @@ import test from "node:test";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import { fundFactoryBatch } from "./factoryFunding.ts";
 import { getFactoryProfile, saveFactoryBatch, exportFactoryWallet, factoryUsage } from "./factory.ts";
+import type { HusherDistribution } from "../integrations/husher.ts";
 import { createFactoryBatch, factoryProfiles, factoryReadiness, factoryStatus, fundingForActions, listFactoryMarketplaceWallets, loadFactoryBatches, loadFactoryWarmActions } from "./factory.ts";
 import { FACTORY_FUNDING_GAP_MS } from "./factory.ts";
 
@@ -70,15 +71,15 @@ test("factory creates 20 encrypted wallets with minimum viable funding and resum
   }
 });
 
-test("private funding orders resume without linked treasury-to-wallet hops", async (t) => {
+test("scheduled multi-exchange funding resumes each recipient with one deposit", async (t) => {
   isolate(t);
   const batch = createFactoryBatch(3);
   const treasury = Keypair.generate();
   const sends: { from: string; to: string; amount: bigint }[] = [];
   const edges: unknown[] = [];
-  const statusCalls = new Map<string, number>();
-  const depositAddresses = new Map<string, string>();
-  let orders = 0;
+  let statusCalls = 0;
+  let orderRequest: HusherDistribution | null = null;
+  const depositAddress = Keypair.generate().publicKey.toBase58();
   const transport = {
     getBalance: async () => 0n,
     send: async (from: Keypair, to: PublicKey, amount: bigint) => {
@@ -86,33 +87,40 @@ test("private funding orders resume without linked treasury-to-wallet hops", asy
       return `signature-${sends.length}`;
     },
   };
-  const privateFund = async (order: { receiveAddress: string }) => {
-    orders++;
-    const id = `order-${orders}`;
-    depositAddresses.set(id, Keypair.generate().publicKey.toBase58());
-    return { data: id };
+  const distributionFund = async (request: HusherDistribution) => {
+    orderRequest = request;
+    return { data: { multiExchangeOrderId: "multi-order" } };
   };
-  const privateStatus = async (orderId: string) => {
-    const calls = (statusCalls.get(orderId) ?? 0) + 1;
-    statusCalls.set(orderId, calls);
-    return { data: { status: calls === 1 ? "Awaiting Deposit" : "Complete", sendAddress: depositAddresses.get(orderId), hashOut: [`out-${orderId}`] } };
+  const distributionStatus = async () => {
+    statusCalls++;
+    return { data: {
+      sendAddress: depositAddress,
+      recipients: batch.profiles.map((profile, index) => ({
+        recipientAddress: profile.address,
+        status: index < statusCalls - 1 ? "Complete" : "Scheduled",
+        hashOut: `out-${index}`,
+      })),
+    } };
   };
-  for (const [index, profile] of batch.profiles.entries()) {
-    const due = profile.fundingAt;
-    const created = await fundFactoryBatch(due, { treasury, transport, privateFund, privateStatus, recordEdge: (edge) => { edges.push(edge); } });
-    assert.deepEqual(created, { funded: 0, remaining: 3 - index });
-    const completed = await fundFactoryBatch(due, { treasury, transport, privateFund, privateStatus, recordEdge: (edge) => { edges.push(edge); } });
-    assert.deepEqual(completed, { funded: 1, remaining: 2 - index });
-    assert.ok(getFactoryProfile(profile.address)?.fundedSignature);
-  }
-  assert.equal(orders, 3);
-  assert.equal(sends.length, 3);
-  assert.equal(edges.length, 3);
-  assert.equal(new Set(sends.map((send) => send.to)).size, 3);
-  for (const send of sends) {
-    assert.equal(send.from, treasury.publicKey.toBase58());
-    assert.ok(!batch.profiles.some((profile) => profile.address === send.to));
-  }
+  const options = { treasury, transport, distributionFund, distributionStatus, recordEdge: (edge: unknown) => { edges.push(edge); } };
+  const first = await fundFactoryBatch(batch.profiles[0].fundingAt, options);
+  assert.deepEqual(first, { funded: 0, remaining: 3 });
+  const second = await fundFactoryBatch(batch.profiles[0].fundingAt, options);
+  assert.deepEqual(second, { funded: 1, remaining: 2 });
+  const third = await fundFactoryBatch(batch.profiles[1].fundingAt, options);
+  assert.deepEqual(third, { funded: 1, remaining: 1 });
+  const fourth = await fundFactoryBatch(batch.profiles[2].fundingAt, options);
+  assert.deepEqual(fourth, { funded: 1, remaining: 0 });
+  assert.ok(orderRequest);
+  const createdRequest = orderRequest as HusherDistribution;
+  assert.equal(createdRequest.recipients.length, 3);
+  assert.deepEqual(createdRequest.recipients.map((recipient) => recipient.timeDelay), [0, 30, 60]);
+  assert.ok(Math.abs(createdRequest.recipients.reduce((sum, recipient) => sum + recipient.percent, 0) - 100) < 0.00001);
+  assert.ok(createdRequest.totalAmount >= 0.099);
+  assert.equal(sends.length, 1);
+  assert.equal(edges.length, 1);
+  assert.equal(sends[0].to, depositAddress);
+  for (const profile of batch.profiles) assert.ok(getFactoryProfile(profile.address)?.fundedSignature);
 });
 
 test("ready factory wallets can be exported repeatedly with usage history", (t) => {

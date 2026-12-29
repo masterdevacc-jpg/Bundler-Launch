@@ -580,6 +580,11 @@ export function main(): void {
   });
   const scheduler = setInterval(() => { void runDueAutomations(); }, 5_000);
   scheduler.unref();
+  const factoryScheduler = setInterval(() => {
+    void fundFactoryBatch().catch((error) => console.error(`Factory funding: ${error instanceof Error ? error.message : error}`));
+    void processWarmQueue().catch((error) => console.error(`Factory warm-up: ${error instanceof Error ? error.message : error}`));
+  }, 60_000);
+  factoryScheduler.unref();
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {

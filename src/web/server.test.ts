@@ -43,6 +43,9 @@ test("web API starts a configured launch and reports completion without transact
   const previousFactoryActions = process.env.FACTORY_ACTIONS_STATE;
   const previousFactoryUsage = process.env.FACTORY_USAGE_STATE;
   const previousWarmState = process.env.WARM_STATE;
+  const previousHusherKey = process.env.HUSHER_API_KEY;
+  const previousHusherApproval = process.env.HUSHER_PARTNER_APPROVED;
+  const previousHusherBase = process.env.HUSHER_BASE_URL;
   const automationDirectory = mkdtempSync(join(tmpdir(), "bundler-web-automation-"));
   process.env.WEB_SIMULATION = "1";
   process.env.AUTOMATION_STATE = join(automationDirectory, "automations.json");
@@ -53,6 +56,9 @@ test("web API starts a configured launch and reports completion without transact
   process.env.FACTORY_ACTIONS_STATE = join(automationDirectory, "factory-actions.json");
   process.env.FACTORY_USAGE_STATE = join(automationDirectory, "factory-usage.json");
   process.env.WARM_STATE = join(automationDirectory, "warm.json");
+  delete process.env.HUSHER_API_KEY;
+  delete process.env.HUSHER_PARTNER_APPROVED;
+  delete process.env.HUSHER_BASE_URL;
   const server = createWebServer();
   await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
   const address = server.address();
@@ -81,6 +87,12 @@ test("web API starts a configured launch and reports completion without transact
     else process.env.FACTORY_USAGE_STATE = previousFactoryUsage;
     if (previousWarmState === undefined) delete process.env.WARM_STATE;
     else process.env.WARM_STATE = previousWarmState;
+    if (previousHusherKey === undefined) delete process.env.HUSHER_API_KEY;
+    else process.env.HUSHER_API_KEY = previousHusherKey;
+    if (previousHusherApproval === undefined) delete process.env.HUSHER_PARTNER_APPROVED;
+    else process.env.HUSHER_PARTNER_APPROVED = previousHusherApproval;
+    if (previousHusherBase === undefined) delete process.env.HUSHER_BASE_URL;
+    else process.env.HUSHER_BASE_URL = previousHusherBase;
     if (jobId) rmSync(resolve(ROOT, "state", "web-launches", jobId), { recursive: true, force: true });
   });
 

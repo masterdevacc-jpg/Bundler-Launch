@@ -2,8 +2,10 @@ import { Keypair, PublicKey, SystemProgram, Transaction, sendAndConfirmTransacti
 import { connection } from "../rpc/connection.ts";
 import { loadTreasury } from "./treasury.ts";
 import { recordFundingEdge } from "../db/fundingEvents.ts";
-import { createPrivateFunding, privateFundingStatus } from "../integrations/husher.ts";
+import { distributionStatus, distributeFunding } from "../integrations/husher.ts";
 import { loadFactoryBatches, saveFactoryBatch, type FactoryProfile } from "./factory.ts";
+
+const MIN_RECIPIENT_LAMPORTS = 33_000_000n;
 
 type FundingTransport = {
   getBalance(owner: PublicKey): Promise<bigint>;
@@ -14,8 +16,8 @@ type FundingOptions = {
   transport?: FundingTransport;
   treasury?: Keypair;
   recordEdge?: typeof recordFundingEdge;
-  privateFund?: typeof createPrivateFunding;
-  privateStatus?: typeof privateFundingStatus;
+  distributionFund?: typeof distributeFunding;
+  distributionStatus?: typeof distributionStatus;
 };
 
 function defaultTransport(): FundingTransport {
@@ -45,50 +47,63 @@ export async function fundFactoryBatch(now = Date.now(), options: FundingOptions
   const transport = options.transport ?? defaultTransport();
   const treasury = options.treasury ?? loadTreasury();
   const record = options.recordEdge ?? recordFundingEdge;
-  const privateFund = options.privateFund ?? createPrivateFunding;
-  const privateStatus = options.privateStatus ?? privateFundingStatus;
-  const profiles = loadFactoryBatches().flatMap((batch) => batch.profiles).sort((a, b) => a.fundingAt - b.fundingAt);
+  const distributionFund = options.distributionFund ?? distributeFunding;
+  const distributionStatusFn = options.distributionStatus ?? distributionStatus;
+  const profiles = loadFactoryBatches().flatMap((batch) => batch.profiles).filter((profile) => !profile.fundedSignature).sort((a, b) => a.fundingAt - b.fundingAt);
   let funded = 0;
   for (const profile of profiles) {
-    if (profile.fundedSignature) continue;
-    if (profile.fundingAt > now) break;
-    const owner = new PublicKey(profile.address);
-    const required = BigInt(profile.fundingLamports);
-    if (await transport.getBalance(owner) >= required) {
+    if (profile.fundingAt <= now && await transport.getBalance(new PublicKey(profile.address)) >= BigInt(profile.fundingLamports)) {
       updateProfile(profile, { fundedSignature: "already-funded" });
       funded++;
-      continue;
     }
+  }
+  const pending = profiles.filter((profile) => !profile.fundedSignature);
+  if (pending.length === 0) return { funded, remaining: 0 };
 
-    let orderId = profile.fundingOrderId;
-    if (!orderId) {
-      const created = await privateFund({
-        send: "SOL", sendNetwork: "SOL", receive: "SOL", receiveNetwork: "SOL",
-        amount: Number(required) / 1_000_000_000,
-        receiveAddress: profile.address,
-      });
-      if (typeof created.data !== "string" || !created.data) throw new Error("Husher Private returned no order id.");
-      orderId = created.data;
-      updateProfile(profile, { fundingOrderId: orderId });
-    }
+  let orderId = pending[0].fundingOrderId;
+  if (!orderId) {
+    const amounts = pending.map((profile) => BigInt(profile.fundingLamports) > MIN_RECIPIENT_LAMPORTS ? BigInt(profile.fundingLamports) : MIN_RECIPIENT_LAMPORTS);
+    const totalLamports = amounts.reduce((sum, amount) => sum + amount, 0n);
+    let allocated = 0;
+    const recipients = pending.map((profile, index) => {
+      const percent = index === pending.length - 1 ? 100 - allocated : Number((Number(amounts[index]) / Number(totalLamports) * 100).toFixed(6));
+      allocated += percent;
+      return {
+        address: profile.address,
+        percent,
+        timeDelay: Math.max(0, Math.ceil((profile.fundingAt - now) / 60_000)),
+      };
+    });
+    const created = await distributionFund({
+      send: "SOL", sendNetwork: "SOL", receive: "SOL", receiveNetwork: "SOL",
+      totalAmount: Number(totalLamports) / 1_000_000_000,
+      recipients,
+    });
+    const data = created.data && typeof created.data === "object" ? created.data as Record<string, unknown> : {};
+    orderId = typeof data.multiExchangeOrderId === "string" ? data.multiExchangeOrderId : typeof data.orderId === "string" ? data.orderId : null;
+    if (!orderId) throw new Error("Husher multi-exchange returned no order id.");
+    for (const profile of pending) updateProfile(profile, { fundingOrderId: orderId });
+  }
 
-    const status = await privateStatus(orderId);
-    const data = status.data && typeof status.data === "object" ? status.data as Record<string, unknown> : {};
-    if (completedStatus(data.status)) {
-      const hashOut = Array.isArray(data.hashOut) && typeof data.hashOut[0] === "string" ? data.hashOut[0] : orderId;
-      updateProfile(profile, { fundedSignature: hashOut });
+  const status = await distributionStatusFn(orderId);
+  const data = status.data && typeof status.data === "object" ? status.data as Record<string, unknown> : {};
+  const recipients = Array.isArray(data.recipients) ? data.recipients as Record<string, unknown>[] : [];
+  for (const recipient of recipients) {
+    const address = recipient.recipientAddress;
+    const profile = pending.find((item) => item.address === address);
+    if (profile && completedStatus(recipient.status)) {
+      updateProfile(profile, { fundedSignature: typeof recipient.hashOut === "string" ? recipient.hashOut : orderId });
       funded++;
-      continue;
     }
-    if (typeof data.status === "string" && data.status.toLowerCase() === "failed") throw new Error(`Husher Private order failed: ${orderId}`);
+  }
 
-    if (!profile.fundingDepositSignature) {
-      if (typeof data.sendAddress !== "string" || !data.sendAddress) continue;
-      const depositAddress = new PublicKey(data.sendAddress);
-      const signature = await transport.send(treasury, depositAddress, required);
-      record({ source: treasury.publicKey.toBase58(), destination: depositAddress.toBase58(), lamports: required, signature, hop: "husher-private" });
-      updateProfile(profile, { fundingDepositSignature: signature });
-    }
+  const totalLamports = pending.reduce((sum, profile) => sum + (BigInt(profile.fundingLamports) > MIN_RECIPIENT_LAMPORTS ? BigInt(profile.fundingLamports) : MIN_RECIPIENT_LAMPORTS), 0n);
+  const deposited = pending.every((profile) => Boolean(profile.fundingDepositSignature));
+  if (!deposited && typeof data.sendAddress === "string" && data.sendAddress) {
+    const depositAddress = new PublicKey(data.sendAddress);
+    const signature = await transport.send(treasury, depositAddress, totalLamports);
+    record({ source: treasury.publicKey.toBase58(), destination: depositAddress.toBase58(), lamports: totalLamports, signature, hop: "husher-multi-exchange" });
+    for (const profile of pending) updateProfile(profile, { fundingDepositSignature: signature });
   }
   const remaining = loadFactoryBatches().flatMap((batch) => batch.profiles).filter((profile) => !profile.fundedSignature).length;
   return { funded, remaining };

@@ -35,7 +35,7 @@ Sources checked:
 - `active`: Tier 1 inventory, using the existing 3–10 varied transfer/dust actions and one Jupiter swap.
 - `holder`: Tier 2 inventory; the Jupiter SOL→USDC purchase is retained as a token holding rather than immediately sold.
 - Age cohorts use different schedule offsets and readiness requirements. The existing immediate first batch is preserved for active/holder profiles.
-- Funding uses Husher Private orders with unique deposit addresses and exact per-wallet activity estimates plus a small reserve. Direct treasury-to-wallet hops are not used.
+- Funding uses scheduled Husher multi-exchange orders with per-recipient status and a 0.033 SOL minimum per recipient. One order covers the batch with one deposit; direct treasury-to-wallet hops are not used.
 - Activity recipes use trader personas: Organic Trader (one retained purchase), Memecoin Degen (four mixed swaps), and DeFi Farmer (two swaps ending in a retained purchase).
 - Funding timestamps are staggered by at least 30 minutes.
 - Inventory exports do not delete wallets. Every controlled export records usage so wallets can be reused.
@@ -44,7 +44,7 @@ Sources checked:
 ## Key files
 
 - `src/funding/factory.ts`: batch profiles, encrypted inventory, readiness, reusable export, usage history.
-- `src/funding/factoryFunding.ts`: minimum viable Husher Private orders with scheduled resume and no linked treasury-to-wallet hops.
+- `src/funding/factoryFunding.ts`: scheduled Husher multi-exchange funding with per-recipient resume and no linked treasury-to-wallet hops.
 - `src/funding/warmPlanning.ts`: shared action planning/state for factory and launch wallets.
 - `src/funding/warm.ts`: existing worker now includes factory wallets and actions.
 - `src/wallet/marketplace.ts`: combines product and factory inventory without deleting reusable wallets.
