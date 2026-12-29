@@ -71,7 +71,7 @@ async function jupiterSwap(wallet: Keypair, lamports: number, direction: "buy" |
   const { swapTransaction } = (await swapRes.json()) as { swapTransaction: string };
   const tx = VersionedTransaction.deserialize(Buffer.from(swapTransaction, "base64"));
   tx.sign([wallet]);
-  const signature = await connection.sendRawTransaction(tx.serialize(), { skipPreflight: true });
+  const signature = await connection.sendRawTransaction(tx.serialize(), { skipPreflight: false, maxRetries: 3 });
   await connection.confirmTransaction(signature, "confirmed");
   return signature;
 }
@@ -100,7 +100,10 @@ export async function main(): Promise<void> {
         if (action.type === "swap") {
           action.signature = await jupiterSwap(wallet, action.amount, action.direction);
         } else {
-          action.signature = await transfer(wallet, new PublicKey(action.to ?? randomAddress()), action.amount);
+          const amount = action.type === "dust"
+            ? action.amount + await connection.getMinimumBalanceForRentExemption(0)
+            : action.amount;
+          action.signature = await transfer(wallet, new PublicKey(action.to ?? randomAddress()), amount);
         }
         action.done = true;
         console.log(`  ${address}  ${action.type}  ok  ${action.signature}`);

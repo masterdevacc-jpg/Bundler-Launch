@@ -68,10 +68,10 @@
 - Built the proprietary wallet factory with mixed tiers/cohorts, minimum viable funding, 30-minute staggered hops, encrypted inventory, warm-worker integration, reusable exports with usage history, marketplace, and Connections UI. All 55 tests pass. The first production batch is now 20 wallets.
 
 - Added trader-persona activity recipes and scheduled locked-rate ChangeNOW SOL→SOL funding, avoiding linked treasury-to-wallet hops. The gross 0.088 SOL order covers each wallet's warm-up plan after the exchange fee. Husher multi-exchange remains available via `FUNDING_PROVIDER=multi`.
-- Created the actual encrypted 20-wallet batch locally (`548009bf-1651-4ed7-a27c-a6ef4d8470f6`): 7 ready-soon, 7 established, 6 vintage; 7 funding-only, 7 active, 6 holder. Three due recipients have locked-rate SOL→SOL orders and deposits in progress.
+- Created the actual encrypted 20-wallet batch locally (`548009bf-1651-4ed7-a27c-a6ef4d8470f6`): 7 ready-soon, 7 established, 6 vintage; 7 funding-only, 7 active, 6 holder. Three due recipients are funded, their abandoned-route USDT remainders were recovered to SOL, and warm-up has started.
 
 ## In progress
-- Complete ChangeNOW funding for the existing 20-wallet batch, recover the small USDT remainder from the abandoned route, and continue warm-up activity.
+- Continue scheduled ChangeNOW funding and warm-up activity for the remaining 17 recipients.
 
 ## Next
 - Connect the external accounts, contracts, and marketplace APIs listed in `docs/LOCAL_APP.md`; all local implementation and verification work is otherwise complete.

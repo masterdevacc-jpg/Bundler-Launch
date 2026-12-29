@@ -193,6 +193,7 @@ test("ready factory wallets can be exported repeatedly with usage history", (t) 
 });
 
 test("funding-only inventory matures after one day and reusable cohort rules remain closed", (t) => {
+  isolate(t);
   const now = Date.now();
   const [profile] = factoryProfiles(1, now);
   const full = { ...profile, address: "wallet", fundingLamports: "2000000", fundedSignature: "funded", fundingOrderId: null, fundingReturnOrderId: null, fundingDepositSignature: null, fundingReturnDepositSignature: null };
