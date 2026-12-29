@@ -47,6 +47,19 @@ function completedStatus(value: unknown): boolean {
   return typeof value === "string" && ["complete", "completed", "finished"].includes(value.toLowerCase());
 }
 
+function solLamports(value: unknown): bigint | null {
+  if (typeof value !== "string" || !/^\d+(?:\.\d+)?$/.test(value)) return null;
+  const [whole, fraction = ""] = value.split(".");
+  if (fraction.length > 9) return null;
+  return BigInt(whole) * 1_000_000_000n + BigInt((fraction + "000000000").slice(0, 9));
+}
+
+function quoteRetryAmount(error: unknown): bigint | null {
+  const match = /"min":"(\d+(?:\.\d+)?)","unit":"sol"/.exec(error instanceof Error ? error.message : String(error));
+  const minimum = match ? solLamports(match[1]) : null;
+  return minimum === null ? null : minimum + 500_000n;
+}
+
 export async function fundFactoryBatch(now = Date.now(), options: FundingOptions = {}): Promise<{ funded: number; remaining: number }> {
   const transport = options.transport ?? defaultTransport();
   const treasury = options.treasury ?? loadTreasury();
@@ -73,18 +86,28 @@ export async function fundFactoryBatch(now = Date.now(), options: FundingOptions
       if (profile.fundingAt > now) break;
       let orderId = profile.fundingReturnOrderId;
       if (!orderId) {
-        const quoteResponse = await changeNowQuoteFn({
+        let orderAmount = required;
+        const quoteOrder = (fromAmount: bigint) => changeNowQuoteFn({
           fromCurrency: "sol", fromNetwork: "sol", toCurrency: "sol", toNetwork: "sol",
-          fromAmount: Number(required) / 1_000_000_000,
+          fromAmount: Number(fromAmount) / 1_000_000_000,
           address: profile.address,
           flow: "fixed-rate",
         });
+        let quoteResponse;
+        try {
+          quoteResponse = await quoteOrder(orderAmount);
+        } catch (error) {
+          const retryAmount = quoteRetryAmount(error);
+          if (retryAmount === null) throw error;
+          orderAmount = retryAmount;
+          quoteResponse = await quoteOrder(orderAmount);
+        }
         const quote = quoteResponse.quote && typeof quoteResponse.quote === "object" ? quoteResponse.quote as Record<string, unknown> : {};
         if (quote.provider !== "changenow" || typeof quote.rateId !== "string" || !quote.rateId) throw new Error("ChangeNOW returned no locked SOL quote.");
         if (Number(quote.toAmount) * 1_000_000_000 < Number(BigInt(profile.fundingLamports))) throw new Error("ChangeNOW SOL quote does not cover the wallet's funding plan.");
         const created = await changeNowFund({
           fromCurrency: "sol", fromNetwork: "sol", toCurrency: "sol", toNetwork: "sol",
-          fromAmount: Number(required) / 1_000_000_000,
+          fromAmount: Number(orderAmount) / 1_000_000_000,
           address: profile.address,
           flow: "fixed-rate",
           rateId: quote.rateId,
@@ -102,8 +125,9 @@ export async function fundFactoryBatch(now = Date.now(), options: FundingOptions
       if (typeof status.status === "string" && ["failed", "expired", "rejected", "refunded"].includes(status.status.toLowerCase())) throw new Error(`ChangeNOW order failed: ${orderId}`);
       if (!profile.fundingReturnDepositSignature && typeof status.payinAddress === "string" && status.payinAddress) {
         const depositAddress = new PublicKey(status.payinAddress);
-        const signature = await transport.send(treasury, depositAddress, required);
-        record({ source: treasury.publicKey.toBase58(), destination: depositAddress.toBase58(), lamports: required, signature, hop: "changenow-sol" });
+        const depositAmount = solLamports(status.expectedAmountFrom) ?? required;
+        const signature = await transport.send(treasury, depositAddress, depositAmount);
+        record({ source: treasury.publicKey.toBase58(), destination: depositAddress.toBase58(), lamports: depositAmount, signature, hop: "changenow-sol" });
         updateProfile(profile, { fundingReturnDepositSignature: signature });
       }
     }

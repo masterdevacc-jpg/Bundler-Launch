@@ -178,6 +178,37 @@ test("ChangeNOW funding uses locked SOL orders and resumes legacy recipients sep
   }
 });
 
+test("ChangeNOW funding retries a moving minimum with the quoted deposit amount", async (t) => {
+  isolate(t);
+  process.env.FUNDING_PROVIDER = "changenow";
+  const batch = createFactoryBatch(1);
+  const treasury = Keypair.generate();
+  const depositAddress = Keypair.generate().publicKey;
+  const sends: bigint[] = [];
+  let quotes = 0;
+  const transport = {
+    getBalance: async () => 0n,
+    send: async (_from: Keypair, _to: PublicKey, amount: bigint) => {
+      sends.push(amount);
+      return "deposit-signature";
+    },
+  };
+  const changeNowQuote = async (order: { fromAmount: number }) => {
+    quotes++;
+    if (quotes === 1) throw new Error('ChangeNOW quote failed: {"min":"0.0882","unit":"sol"}');
+    assert.equal(order.fromAmount, 0.0887);
+    return { quote: { provider: "changenow", rateId: "locked-rate", toAmount: "0.078" } };
+  };
+  const changeNowFund = async (order: { fromAmount: number }) => {
+    assert.equal(order.fromAmount, 0.0887);
+    return { id: "moving-minimum-order" };
+  };
+  const changeNowStatus = async () => ({ status: "waiting", payinAddress: depositAddress.toBase58(), expectedAmountFrom: "0.0887" });
+  const result = await fundFactoryBatch(batch.profiles[0].fundingAt, { treasury, transport, changeNowQuote, changeNowFund, changeNowStatus, recordEdge: () => {} });
+  assert.deepEqual(result, { funded: 0, remaining: 1 });
+  assert.deepEqual(sends, [88_700_000n]);
+});
+
 test("ready factory wallets can be exported repeatedly with usage history", (t) => {
   isolate(t);
   const batch = createFactoryBatch(1);
