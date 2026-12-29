@@ -23,7 +23,9 @@ export type FactoryProfile = {
   fundingLamports: string;
   fundedSignature: string | null;
   fundingOrderId: string | null;
+  fundingReturnOrderId: string | null;
   fundingDepositSignature: string | null;
+  fundingReturnDepositSignature: string | null;
 };
 
 export type FactoryBatch = {
@@ -94,7 +96,9 @@ export function createFactoryBatch(count = FACTORY_BATCH_SIZE): FactoryBatch {
       fundingLamports: fundingForActions(plannedActions[index]).toString(),
       fundedSignature: null,
       fundingOrderId: null,
+      fundingReturnOrderId: null,
       fundingDepositSignature: null,
+      fundingReturnDepositSignature: null,
     })),
   };
   writeWalletRecords(walletsPath(), [

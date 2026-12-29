@@ -67,11 +67,11 @@
 
 - Built the proprietary wallet factory with mixed tiers/cohorts, minimum viable funding, 30-minute staggered hops, encrypted inventory, warm-worker integration, reusable exports with usage history, marketplace, and Connections UI. All 55 tests pass. The first production batch is now 20 wallets.
 
-- Added trader-persona activity recipes and scheduled Husher multi-exchange funding, avoiding linked treasury-to-wallet hops. The first production batch is 20 wallets with a 0.033 SOL minimum per recipient.
-- Created the actual encrypted 20-wallet batch locally (`548009bf-1651-4ed7-a27c-a6ef4d8470f6`): 7 ready-soon, 7 established, 6 vintage; 7 funding-only, 7 active, 6 holder. No private funding has started.
+- Added trader-persona activity recipes and scheduled locked-rate ChangeNOW SOL→SOL funding, avoiding linked treasury-to-wallet hops. The gross 0.088 SOL order covers each wallet's warm-up plan after the exchange fee. Husher multi-exchange remains available via `FUNDING_PROVIDER=multi`.
+- Created the actual encrypted 20-wallet batch locally (`548009bf-1651-4ed7-a27c-a6ef4d8470f6`): 7 ready-soon, 7 established, 6 vintage; 7 funding-only, 7 active, 6 holder. Three due recipients have locked-rate SOL→SOL orders and deposits in progress.
 
 ## In progress
-- Verify factory funding and warm-up activity with real RPC/treasury/Husher credentials when available, then perform final verification.
+- Complete ChangeNOW funding for the existing 20-wallet batch, recover the small USDT remainder from the abandoned route, and continue warm-up activity.
 
 ## Next
 - Connect the external accounts, contracts, and marketplace APIs listed in `docs/LOCAL_APP.md`; all local implementation and verification work is otherwise complete.
@@ -80,7 +80,7 @@
 - Real-position migration validation requires chain credentials and would send transactions; the current objective forbids spending or sending transactions, so validation will use mocked/local tests.
 - Husher live integration requires Commercial Partner approval and credentials not currently present in the repository. Its remote aged-wallet marketplace lacks a public API, so the app uses the proprietary maturity-checked marketplace fallback.
 - Meteora DBC uses the verified SDK config-and-pool transaction. Uniswap V4 uses the caller-approved ABI, function, contract, and EVM_RPC_URL. No layouts were guessed.
-- Live market data requires SOLANA_TRACKER_API_KEY; Telegram alerts require TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID. PostgreSQL mirroring requires DATABASE_URL. TRITON_URL enables standby RPC failover. Real factory funding/warm-up requires TREASURY_SECRET, HUSHER_API_KEY with HUSHER_PARTNER_APPROVED=true, and Solana RPC credentials; none are currently configured.
+- Live market data requires SOLANA_TRACKER_API_KEY; Telegram alerts require TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID. PostgreSQL mirroring requires DATABASE_URL. TRITON_URL enables standby RPC failover. Factory funding and warm-up use the configured treasury and Solana RPC; Husher remains an optional fallback.
 - Live Husher status returned HTTP 200 and Helius returned a current slot. Funding attempts then failed: the initial small private order returned `Minimum amount 0.19936866 SOL`; full/small multi-orders and a 0.2 SOL private order all returned `Please reload and try again`. No deposits were sent. Activate the API key and Commercial/Partner order access in Husher Account → API Management, then resume `fundFactoryBatch()`.
 - Follow-up after the user enabled the key: direct order creation returns HTTP 403 with `Invalid or inactive API key` / `API_KEY_INVALID`; bearer auth returns HTTP 401 `API_KEY_MISSING`, confirming `x-api-key` is required. The key still needs valid order permission or regeneration. No orders or deposits were created.
 - The `bundler-factory` external user was created successfully (HTTP 201) and attached to subsequent requests, but standard/private/multi order creation still returns HTTP 403 `API_KEY_INVALID`. An active personal key is not sufficient; Commercial/Partner order access is still required.

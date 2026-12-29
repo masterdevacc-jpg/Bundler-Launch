@@ -3,6 +3,7 @@ import { connection } from "../rpc/connection.ts";
 import { loadTreasury } from "./treasury.ts";
 import { recordFundingEdge } from "../db/fundingEvents.ts";
 import { distributionStatus, distributeFunding } from "../integrations/husher.ts";
+import { changeNowQuote, changeNowTransactionStatus, createChangeNowTransaction } from "../integrations/changenow.ts";
 import { loadFactoryBatches, saveFactoryBatch, type FactoryProfile } from "./factory.ts";
 
 const MIN_RECIPIENT_LAMPORTS = 33_000_000n;
@@ -18,6 +19,9 @@ type FundingOptions = {
   recordEdge?: typeof recordFundingEdge;
   distributionFund?: typeof distributeFunding;
   distributionStatus?: typeof distributionStatus;
+  changeNowFund?: typeof createChangeNowTransaction;
+  changeNowQuote?: typeof changeNowQuote;
+  changeNowStatus?: typeof changeNowTransactionStatus;
 };
 
 function defaultTransport(): FundingTransport {
@@ -30,7 +34,7 @@ function defaultTransport(): FundingTransport {
   };
 }
 
-function updateProfile(profile: FactoryProfile, updates: Partial<Pick<FactoryProfile, "fundedSignature" | "fundingOrderId" | "fundingDepositSignature">>): void {
+function updateProfile(profile: FactoryProfile, updates: Partial<Pick<FactoryProfile, "fundedSignature" | "fundingOrderId" | "fundingReturnOrderId" | "fundingDepositSignature" | "fundingReturnDepositSignature">>): void {
   const batch = loadFactoryBatches().find((candidate) => candidate.profiles.some((item) => item.address === profile.address && item.fundingAt === profile.fundingAt));
   if (!batch) throw new Error("Factory batch no longer exists.");
   const target = batch.profiles.find((item) => item.address === profile.address)!;
@@ -40,7 +44,7 @@ function updateProfile(profile: FactoryProfile, updates: Partial<Pick<FactoryPro
 }
 
 function completedStatus(value: unknown): boolean {
-  return typeof value === "string" && ["complete", "completed"].includes(value.toLowerCase());
+  return typeof value === "string" && ["complete", "completed", "finished"].includes(value.toLowerCase());
 }
 
 export async function fundFactoryBatch(now = Date.now(), options: FundingOptions = {}): Promise<{ funded: number; remaining: number }> {
@@ -49,6 +53,8 @@ export async function fundFactoryBatch(now = Date.now(), options: FundingOptions
   const record = options.recordEdge ?? recordFundingEdge;
   const distributionFund = options.distributionFund ?? distributeFunding;
   const distributionStatusFn = options.distributionStatus ?? distributionStatus;
+  const changeNowFund = options.changeNowFund ?? createChangeNowTransaction;
+  const changeNowStatus = options.changeNowStatus ?? changeNowTransactionStatus;
   const profiles = loadFactoryBatches().flatMap((batch) => batch.profiles).filter((profile) => !profile.fundedSignature).sort((a, b) => a.fundingAt - b.fundingAt);
   let funded = 0;
   for (const profile of profiles) {
@@ -59,6 +65,51 @@ export async function fundFactoryBatch(now = Date.now(), options: FundingOptions
   }
   const pending = profiles.filter((profile) => !profile.fundedSignature);
   if (pending.length === 0) return { funded, remaining: 0 };
+
+  if ((process.env.FUNDING_PROVIDER?.trim() || "changenow") === "changenow") {
+    const changeNowQuoteFn = options.changeNowQuote ?? changeNowQuote;
+    const required = 88_000_000n;
+    for (const profile of pending) {
+      if (profile.fundingAt > now) break;
+      let orderId = profile.fundingReturnOrderId;
+      if (!orderId) {
+        const quoteResponse = await changeNowQuoteFn({
+          fromCurrency: "sol", fromNetwork: "sol", toCurrency: "sol", toNetwork: "sol",
+          fromAmount: Number(required) / 1_000_000_000,
+          address: profile.address,
+          flow: "fixed-rate",
+        });
+        const quote = quoteResponse.quote && typeof quoteResponse.quote === "object" ? quoteResponse.quote as Record<string, unknown> : {};
+        if (quote.provider !== "changenow" || typeof quote.rateId !== "string" || !quote.rateId) throw new Error("ChangeNOW returned no locked SOL quote.");
+        if (Number(quote.toAmount) * 1_000_000_000 < Number(BigInt(profile.fundingLamports))) throw new Error("ChangeNOW SOL quote does not cover the wallet's funding plan.");
+        const created = await changeNowFund({
+          fromCurrency: "sol", fromNetwork: "sol", toCurrency: "sol", toNetwork: "sol",
+          fromAmount: Number(required) / 1_000_000_000,
+          address: profile.address,
+          flow: "fixed-rate",
+          rateId: quote.rateId,
+        });
+        if (typeof created.id !== "string" || !created.id) throw new Error("ChangeNOW returned no order id.");
+        orderId = created.id;
+        updateProfile(profile, { fundingReturnOrderId: orderId });
+      }
+      const status = await changeNowStatus(orderId);
+      if (completedStatus(status.status)) {
+        updateProfile(profile, { fundedSignature: typeof status.payoutHash === "string" ? status.payoutHash : orderId });
+        funded++;
+        continue;
+      }
+      if (typeof status.status === "string" && ["failed", "expired", "rejected", "refunded"].includes(status.status.toLowerCase())) throw new Error(`ChangeNOW order failed: ${orderId}`);
+      if (!profile.fundingReturnDepositSignature && typeof status.payinAddress === "string" && status.payinAddress) {
+        const depositAddress = new PublicKey(status.payinAddress);
+        const signature = await transport.send(treasury, depositAddress, required);
+        record({ source: treasury.publicKey.toBase58(), destination: depositAddress.toBase58(), lamports: required, signature, hop: "changenow-sol" });
+        updateProfile(profile, { fundingReturnDepositSignature: signature });
+      }
+    }
+    const remaining = loadFactoryBatches().flatMap((batch) => batch.profiles).filter((profile) => !profile.fundedSignature).length;
+    return { funded, remaining };
+  }
 
   let orderId = pending[0].fundingOrderId;
   if (!orderId) {

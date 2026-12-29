@@ -12,13 +12,14 @@ import { FACTORY_FUNDING_GAP_MS } from "./factory.ts";
 
 function isolate(t: test.TestContext): string {
   const directory = mkdtempSync(join(tmpdir(), "bundler-factory-"));
-  const previous = Object.fromEntries(["FACTORY_STATE", "FACTORY_WALLETS", "FACTORY_ACTIONS_STATE", "WARM_STATE", "WALLET_KEY_FILE", "WEB_SIMULATION"].map((name) => [name, process.env[name]]));
+  const previous = Object.fromEntries(["FACTORY_STATE", "FACTORY_WALLETS", "FACTORY_ACTIONS_STATE", "WARM_STATE", "WALLET_KEY_FILE", "WEB_SIMULATION", "FUNDING_PROVIDER"].map((name) => [name, process.env[name]]));
   process.env.FACTORY_STATE = join(directory, "factory.json");
   process.env.FACTORY_WALLETS = join(directory, "wallets.json");
   process.env.FACTORY_ACTIONS_STATE = join(directory, "actions.json");
   process.env.WARM_STATE = join(directory, "warm.json");
   process.env.WALLET_KEY_FILE = join(directory, "master.key");
   process.env.WEB_SIMULATION = "1";
+  process.env.FUNDING_PROVIDER = "multi";
   t.after(() => {
     for (const [name, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[name];
@@ -123,6 +124,60 @@ test("scheduled multi-exchange funding resumes each recipient with one deposit",
   for (const profile of batch.profiles) assert.ok(getFactoryProfile(profile.address)?.fundedSignature);
 });
 
+test("ChangeNOW funding uses locked SOL orders and resumes legacy recipients separately", async (t) => {
+  isolate(t);
+  process.env.FUNDING_PROVIDER = "changenow";
+  const batch = createFactoryBatch(3);
+  batch.profiles[0].fundingOrderId = "legacy-usdt-order";
+  batch.profiles[0].fundingDepositSignature = "legacy-usdt-deposit";
+  saveFactoryBatch(batch);
+  const treasury = Keypair.generate();
+  const sends: { from: string; to: string; amount: bigint }[] = [];
+  const edges: unknown[] = [];
+  const statusCalls = new Map<string, number>();
+  const depositAddresses = new Map<string, string>();
+  let orders = 0;
+  const transport = {
+    getBalance: async () => 0n,
+    send: async (from: Keypair, to: PublicKey, amount: bigint) => {
+      sends.push({ from: from.publicKey.toBase58(), to: to.toBase58(), amount });
+      return `signature-${sends.length}`;
+    },
+  };
+  const changeNowQuote = async () => ({ quote: { provider: "changenow", rateId: "locked-rate", toAmount: "0.077984" } });
+  const changeNowFund = async (order: { address: string; flow?: string; rateId?: string }) => {
+    assert.equal(order.flow, "fixed-rate");
+    assert.equal(order.rateId, "locked-rate");
+    orders++;
+    const id = `order-${orders}`;
+    depositAddresses.set(id, Keypair.generate().publicKey.toBase58());
+    return { id };
+  };
+  const changeNowStatus = async (orderId: string) => {
+    const calls = (statusCalls.get(orderId) ?? 0) + 1;
+    statusCalls.set(orderId, calls);
+    return { status: calls === 1 ? "waiting" : "finished", payinAddress: depositAddresses.get(orderId), payoutHash: `out-${orderId}` };
+  };
+  for (const [index, profile] of batch.profiles.entries()) {
+    const due = profile.fundingAt;
+    const options = { treasury, transport, changeNowQuote, changeNowFund, changeNowStatus, recordEdge: (edge: unknown) => { edges.push(edge); } };
+    const created = await fundFactoryBatch(due, options);
+    assert.deepEqual(created, { funded: 0, remaining: 3 - index });
+    const completed = await fundFactoryBatch(due, options);
+    assert.deepEqual(completed, { funded: 1, remaining: 2 - index });
+    assert.ok(getFactoryProfile(profile.address)?.fundedSignature);
+  }
+  assert.equal(orders, 3);
+  assert.equal(sends.length, 3);
+  assert.equal(edges.length, 3);
+  assert.equal(new Set(sends.map((send) => send.to)).size, 3);
+  for (const send of sends) {
+    assert.equal(send.from, treasury.publicKey.toBase58());
+    assert.equal(send.amount, 88_000_000n);
+    assert.ok(!batch.profiles.some((profile) => profile.address === send.to));
+  }
+});
+
 test("ready factory wallets can be exported repeatedly with usage history", (t) => {
   isolate(t);
   const batch = createFactoryBatch(1);
@@ -140,7 +195,7 @@ test("ready factory wallets can be exported repeatedly with usage history", (t) 
 test("funding-only inventory matures after one day and reusable cohort rules remain closed", (t) => {
   const now = Date.now();
   const [profile] = factoryProfiles(1, now);
-  const full = { ...profile, address: "wallet", fundingLamports: "2000000", fundedSignature: "funded", fundingOrderId: null, fundingDepositSignature: null };
+  const full = { ...profile, address: "wallet", fundingLamports: "2000000", fundedSignature: "funded", fundingOrderId: null, fundingReturnOrderId: null, fundingDepositSignature: null, fundingReturnDepositSignature: null };
   assert.equal(factoryReadiness(full, now).ready, false);
   assert.equal(factoryReadiness(full, now + 86_400_000).ready, true);
   assert.equal(listFactoryMarketplaceWallets(now + 86_400_000).length, 0);
