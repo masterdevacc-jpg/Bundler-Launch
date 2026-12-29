@@ -65,10 +65,12 @@
 
 - Documented Husher marketplace tiers/funding-gap research and the user-selected 100-wallet factory profile in `docs/WALLET_FACTORY.md`.
 
-- Built the proprietary 100-wallet factory with mixed tiers/cohorts, minimum viable funding, 30-minute staggered hops, encrypted inventory, warm-worker integration, reusable exports with usage history, marketplace, and Connections UI. All 55 tests pass.
+- Built the proprietary wallet factory with mixed tiers/cohorts, minimum viable funding, 30-minute staggered hops, encrypted inventory, warm-worker integration, reusable exports with usage history, marketplace, and Connections UI. All 55 tests pass. The first production batch is now 20 wallets.
+
+- Added trader-persona activity recipes and switched factory funding to resumable Husher Private orders, avoiding linked treasury-to-wallet hops. The first production batch is 20 wallets.
 
 ## In progress
-- Verify factory funding and warm-up activity with real RPC/treasury credentials when available, then perform final verification.
+- Verify factory funding and warm-up activity with real RPC/treasury/Husher credentials when available, then perform final verification.
 
 ## Next
 - Connect the external accounts, contracts, and marketplace APIs listed in `docs/LOCAL_APP.md`; all local implementation and verification work is otherwise complete.

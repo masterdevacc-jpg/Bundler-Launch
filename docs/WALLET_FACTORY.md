@@ -2,7 +2,7 @@
 
 ## User-selected production profile
 
-- Initial batch: **100 Solana wallets**.
+- Initial batch: **20 Solana wallets**.
 - Age cohorts: ready-soon, 4–14 days, and 30+ days.
 - Funding: minimum viable amount calculated from each wallet's planned activity plus a small launch reserve, not a flat 0.02–0.05 SOL.
 - Storage: AES-256-GCM encrypted internal inventory with controlled export.
@@ -35,7 +35,8 @@ Sources checked:
 - `active`: Tier 1 inventory, using the existing 3–10 varied transfer/dust actions and one Jupiter swap.
 - `holder`: Tier 2 inventory; the Jupiter SOL→USDC purchase is retained as a token holding rather than immediately sold.
 - Age cohorts use different schedule offsets and readiness requirements. The existing immediate first batch is preserved for active/holder profiles.
-- Funding uses unique single-use hops and exact per-wallet activity estimates plus a small reserve.
+- Funding uses Husher Private orders with unique deposit addresses and exact per-wallet activity estimates plus a small reserve. Direct treasury-to-wallet hops are not used.
+- Activity recipes use trader personas: Organic Trader (one retained purchase), Memecoin Degen (four mixed swaps), and DeFi Farmer (two swaps ending in a retained purchase).
 - Funding timestamps are staggered by at least 30 minutes.
 - Inventory exports do not delete wallets. Every controlled export records usage so wallets can be reused.
 - No real transactions are sent by planning or tests.
@@ -43,7 +44,7 @@ Sources checked:
 ## Key files
 
 - `src/funding/factory.ts`: batch profiles, encrypted inventory, readiness, reusable export, usage history.
-- `src/funding/factoryFunding.ts`: minimum viable single-use-hop funding with scheduled resume.
+- `src/funding/factoryFunding.ts`: minimum viable Husher Private orders with scheduled resume and no linked treasury-to-wallet hops.
 - `src/funding/warmPlanning.ts`: shared action planning/state for factory and launch wallets.
 - `src/funding/warm.ts`: existing worker now includes factory wallets and actions.
 - `src/wallet/marketplace.ts`: combines product and factory inventory without deleting reusable wallets.

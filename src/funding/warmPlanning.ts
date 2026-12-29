@@ -15,6 +15,7 @@ export type WarmAction = {
   dueTs: number;
   amount: number;
   to?: string;
+  direction?: "buy" | "sell";
   done: boolean;
   signature?: string;
 };
@@ -47,6 +48,32 @@ function randomAddress(): string {
 }
 
 /** 3-10 actions: the first batch is due now, the rest stay spread over a 4-14 day window. */
+export type TraderPersona = "Organic Trader" | "Memecoin Degen" | "DeFi Farmer";
+
+export function planPersonaWallet(persona: TraderPersona): WarmAction[] {
+  const actions = planWallet();
+  const targetSwaps = persona === "Organic Trader" ? 1 : persona === "Memecoin Degen" ? 4 : 2;
+  const existingSwaps = actions.filter((action) => action.type === "swap").length;
+  for (const action of actions) if (action.type === "swap") action.direction = "buy";
+  for (let index = existingSwaps; index < targetSwaps; index++) {
+    const dueTs = Date.now() + Math.floor(Math.random() * 14 * DAY_MS);
+    actions.push({
+      id: `${dueTs}-swap-persona-${index}`,
+      type: "swap",
+      dueTs,
+      amount: randInt(2_000_000, 8_000_000),
+      direction: index % 2 === 0 ? "sell" : "buy",
+      done: false,
+    });
+  }
+  // Holder-compatible personas finish with a token purchase rather than selling the full position.
+  if (targetSwaps > 1) {
+    const lastSwap = [...actions].reverse().find((action) => action.type === "swap");
+    if (lastSwap) lastSwap.direction = "buy";
+  }
+  return actions;
+}
+
 export function planWallet(): WarmAction[] {
   const count = randInt(MIN_ACTIONS, MAX_ACTIONS);
   const firstBatch = Math.max(1, Math.ceil(count / 3));

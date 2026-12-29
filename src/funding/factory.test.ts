@@ -41,17 +41,17 @@ test("factory profiles mix 100 wallets across tiers and cohorts with 30-minute f
   assert.equal(profiles[99].fundingAt - profiles[0].fundingAt, 99 * FACTORY_FUNDING_GAP_MS);
 });
 
-test("factory creates 100 encrypted wallets with minimum viable funding and resumes the same batch", (t) => {
+test("factory creates 20 encrypted wallets with minimum viable funding and resumes the same batch", (t) => {
   isolate(t);
   const batch = createFactoryBatch();
-  assert.equal(batch.profiles.length, 100);
+  assert.equal(batch.profiles.length, 20);
   assert.equal(createFactoryBatch().id, batch.id);
   assert.equal(loadFactoryBatches().length, 1);
   const stored = JSON.parse(readFileSync(process.env.FACTORY_WALLETS!, "utf8")) as Record<string, unknown>[];
-  assert.equal(stored.length, 100);
+  assert.equal(stored.length, 20);
   assert.equal((stored[0].secret as Record<string, unknown>).algorithm, "aes-256-gcm");
   const status = factoryStatus();
-  assert.equal(status.wallets, 100);
+  assert.equal(status.wallets, 20);
   assert.equal(status.ready, 0);
   assert.equal(status.fundingGapMinutes, 30);
   const actions = loadFactoryWarmActions();
@@ -60,18 +60,25 @@ test("factory creates 100 encrypted wallets with minimum viable funding and resu
       assert.equal(actions[profile.address].length, 0);
       assert.equal(profile.fundingLamports, "2000000");
     } else {
-      assert.ok(actions[profile.address].length >= 3 && actions[profile.address].length <= 10);
+      assert.ok(actions[profile.address].length >= 3 && actions[profile.address].length <= 13);
+      const swaps = actions[profile.address].filter((action) => action.type === "swap");
+      const expectedSwaps = profile.persona === "Organic Trader" ? 1 : profile.persona === "Memecoin Degen" ? 4 : 2;
+      assert.equal(swaps.length, expectedSwaps);
+      assert.equal(swaps[swaps.length - 1].direction, "buy");
       assert.ok(BigInt(profile.fundingLamports) >= fundingForActions(actions[profile.address]));
     }
   }
 });
 
-test("minimum viable funding uses unique hops and resumes each 30-minute cohort", async (t) => {
+test("private funding orders resume without linked treasury-to-wallet hops", async (t) => {
   isolate(t);
   const batch = createFactoryBatch(3);
   const treasury = Keypair.generate();
   const sends: { from: string; to: string; amount: bigint }[] = [];
   const edges: unknown[] = [];
+  const statusCalls = new Map<string, number>();
+  const depositAddresses = new Map<string, string>();
+  let orders = 0;
   const transport = {
     getBalance: async () => 0n,
     send: async (from: Keypair, to: PublicKey, amount: bigint) => {
@@ -79,18 +86,33 @@ test("minimum viable funding uses unique hops and resumes each 30-minute cohort"
       return `signature-${sends.length}`;
     },
   };
-  const firstTime = batch.profiles[0].fundingAt;
-  const first = await fundFactoryBatch(firstTime, { treasury, transport, recordEdge: (edge) => { edges.push(edge); } });
-  assert.deepEqual(first, { funded: 1, remaining: 2 });
-  const second = await fundFactoryBatch(firstTime + FACTORY_FUNDING_GAP_MS, { treasury, transport, recordEdge: (edge) => { edges.push(edge); } });
-  assert.deepEqual(second, { funded: 1, remaining: 1 });
-  const third = await fundFactoryBatch(firstTime + 2 * FACTORY_FUNDING_GAP_MS, { treasury, transport, recordEdge: (edge) => { edges.push(edge); } });
-  assert.deepEqual(third, { funded: 1, remaining: 0 });
-  assert.equal(sends.length, 6);
-  assert.equal(edges.length, 6);
-  const hopFunders = new Set(sends.filter((_, index) => index % 2 === 0).map((send) => send.to));
-  assert.equal(hopFunders.size, 3);
-  for (const profile of batch.profiles) assert.ok(getFactoryProfile(profile.address)?.fundedSignature);
+  const privateFund = async (order: { receiveAddress: string }) => {
+    orders++;
+    const id = `order-${orders}`;
+    depositAddresses.set(id, Keypair.generate().publicKey.toBase58());
+    return { data: id };
+  };
+  const privateStatus = async (orderId: string) => {
+    const calls = (statusCalls.get(orderId) ?? 0) + 1;
+    statusCalls.set(orderId, calls);
+    return { data: { status: calls === 1 ? "Awaiting Deposit" : "Complete", sendAddress: depositAddresses.get(orderId), hashOut: [`out-${orderId}`] } };
+  };
+  for (const [index, profile] of batch.profiles.entries()) {
+    const due = profile.fundingAt;
+    const created = await fundFactoryBatch(due, { treasury, transport, privateFund, privateStatus, recordEdge: (edge) => { edges.push(edge); } });
+    assert.deepEqual(created, { funded: 0, remaining: 3 - index });
+    const completed = await fundFactoryBatch(due, { treasury, transport, privateFund, privateStatus, recordEdge: (edge) => { edges.push(edge); } });
+    assert.deepEqual(completed, { funded: 1, remaining: 2 - index });
+    assert.ok(getFactoryProfile(profile.address)?.fundedSignature);
+  }
+  assert.equal(orders, 3);
+  assert.equal(sends.length, 3);
+  assert.equal(edges.length, 3);
+  assert.equal(new Set(sends.map((send) => send.to)).size, 3);
+  for (const send of sends) {
+    assert.equal(send.from, treasury.publicKey.toBase58());
+    assert.ok(!batch.profiles.some((profile) => profile.address === send.to));
+  }
 });
 
 test("ready factory wallets can be exported repeatedly with usage history", (t) => {

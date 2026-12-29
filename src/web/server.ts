@@ -382,7 +382,7 @@ export function createWebServer(): ReturnType<typeof createServer> {
       }
       if (request.method === "POST" && url.pathname === "/api/factory") {
         const body = await readBody(request) as Record<string, unknown>;
-        createFactoryBatch(body.count === undefined ? 100 : Number(body.count));
+        createFactoryBatch(body.count === undefined ? 20 : Number(body.count));
         sendJson(response, 201, factoryStatus());
         return;
       }

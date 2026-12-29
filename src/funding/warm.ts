@@ -56,8 +56,10 @@ async function transfer(wallet: Keypair, to: PublicKey, lamports: number): Promi
   return sendAndConfirmTransaction(connection, tx, [wallet], { commitment: "confirmed" });
 }
 
-async function jupiterSwap(wallet: Keypair, lamports: number): Promise<string> {
-  const quoteRes = await fetch(`${JUP_QUOTE}?inputMint=${SOL_MINT}&outputMint=${USDC_MINT}&amount=${lamports}&slippageBps=100&restrictIntermediateTokens=true`);
+async function jupiterSwap(wallet: Keypair, lamports: number, direction: "buy" | "sell" = "buy"): Promise<string> {
+  const inputMint = direction === "sell" ? USDC_MINT : SOL_MINT;
+  const outputMint = direction === "sell" ? SOL_MINT : USDC_MINT;
+  const quoteRes = await fetch(`${JUP_QUOTE}?inputMint=${inputMint}&outputMint=${outputMint}&amount=${lamports}&slippageBps=100&restrictIntermediateTokens=true`);
   if (!quoteRes.ok) throw new Error(`Jupiter quote failed (HTTP ${quoteRes.status})`);
   const quote = await quoteRes.json();
   const swapRes = await fetch(JUP_SWAP, {
@@ -96,7 +98,7 @@ export async function main(): Promise<void> {
       if (action.done || action.dueTs > now) continue;
       try {
         if (action.type === "swap") {
-          action.signature = await jupiterSwap(wallet, action.amount);
+          action.signature = await jupiterSwap(wallet, action.amount, action.direction);
         } else {
           action.signature = await transfer(wallet, new PublicKey(action.to ?? randomAddress()), action.amount);
         }

@@ -3,20 +3,22 @@ import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { Keypair } from "@solana/web3.js";
 import { readWalletRecords, writeWalletRecords } from "../wallet/secrets.ts";
-import { DAY_MS, planWallet, walletWarmActions, type WarmAction } from "./warmPlanning.ts";
+import { DAY_MS, planPersonaWallet, walletWarmActions, type TraderPersona, type WarmAction } from "./warmPlanning.ts";
 
-export const FACTORY_BATCH_SIZE = 100;
+export const FACTORY_BATCH_SIZE = 20;
 export const FACTORY_FUNDING_GAP_MS = 30 * 60 * 1_000;
 const LAUNCH_RESERVE_LAMPORTS = 2_000_000;
 const ACTION_FEE_LAMPORTS = 5_000;
 
 export type FactoryCohort = "readySoon" | "established" | "vintage";
 export type FactoryTier = "fundingOnly" | "active" | "holder";
+export type { TraderPersona } from "./warmPlanning.ts";
 
 export type FactoryProfile = {
   address: string;
   cohort: FactoryCohort;
   tier: FactoryTier;
+  persona: TraderPersona;
   fundingAt: number;
   fundingLamports: string;
   fundedSignature: string | null;
@@ -56,15 +58,20 @@ export function saveFactoryBatch(batch: FactoryBatch): void {
   saveFactoryBatches(batches);
 }
 
-export function factoryProfiles(count = FACTORY_BATCH_SIZE, now = Date.now()): Pick<FactoryProfile, "cohort" | "tier" | "fundingAt">[] {
+export function factoryProfiles(count = FACTORY_BATCH_SIZE, now = Date.now()): Pick<FactoryProfile, "cohort" | "tier" | "persona" | "fundingAt">[] {
   if (!Number.isInteger(count) || count < 1 || count > 500) throw new Error("Factory batch size must be between 1 and 500.");
   const cohorts: FactoryCohort[] = ["readySoon", "established", "vintage"];
   const tiers: FactoryTier[] = ["fundingOnly", "active", "holder"];
-  return Array.from({ length: count }, (_, index) => ({
-    cohort: cohorts[index % cohorts.length],
-    tier: tiers[index % tiers.length],
-    fundingAt: now + index * FACTORY_FUNDING_GAP_MS,
-  }));
+  return Array.from({ length: count }, (_, index) => {
+    const tier = tiers[index % tiers.length];
+    const personas: TraderPersona[] = tier === "fundingOnly" ? ["Organic Trader"] : tier === "active" ? ["Organic Trader", "Memecoin Degen"] : ["Memecoin Degen", "DeFi Farmer"];
+    return {
+      cohort: cohorts[index % cohorts.length],
+      tier,
+      persona: personas[index % personas.length],
+      fundingAt: now + index * FACTORY_FUNDING_GAP_MS,
+    };
+  });
 }
 
 export function fundingForActions(actions: WarmAction[]): bigint {
@@ -77,7 +84,7 @@ export function createFactoryBatch(count = FACTORY_BATCH_SIZE): FactoryBatch {
   const now = Date.now();
   const profiles = factoryProfiles(count, now);
   const keypairs = profiles.map(() => Keypair.generate());
-  const plannedActions = profiles.map((profile) => profile.tier === "fundingOnly" ? [] : planWallet());
+  const plannedActions = profiles.map((profile) => profile.tier === "fundingOnly" ? [] : planPersonaWallet(profile.persona));
   const batch: FactoryBatch = {
     id: randomUUID(),
     createdAt: now,
@@ -125,7 +132,7 @@ export function loadFactoryKeypairs(): Keypair[] {
 export function listFactoryPublicWallets(): Record<string, unknown>[] {
   return loadFactoryBatches().flatMap((batch) => batch.profiles).map((profile) => ({
     address: profile.address,
-    name: `${profile.tier} ${profile.cohort}`,
+    name: profile.persona,
     group: "Factory",
     source: "factory",
     cohort: profile.cohort,
@@ -148,8 +155,9 @@ export function factoryReadiness(profile: FactoryProfile, now = Date.now()): { r
     return { ready, ageDays, completedActions, reason: ready ? "Funding age requirement met." : "Tier 0 requires one day of funding age." };
   }
   const requiredAgeDays = profile.cohort === "readySoon" ? 3 : profile.cohort === "established" ? 4 : 30;
-  const hasSwap = actions.some((action) => action.type === "swap" && action.done && action.signature);
-  const ready = completedActions >= 3 && ageDays >= requiredAgeDays && (profile.tier === "active" || hasSwap);
+  const lastSwap = [...actions].reverse().find((action) => action.type === "swap");
+  const hasRetainedBuy = Boolean(lastSwap?.done && lastSwap.signature && lastSwap.direction !== "sell");
+  const ready = completedActions >= 3 && ageDays >= requiredAgeDays && (profile.tier === "active" || hasRetainedBuy);
   return { ready, ageDays, completedActions, reason: ready ? "Warm activity and age requirements met." : `Requires three completed actions, ${requiredAgeDays} days of age${profile.tier === "holder" ? ", and a retained token purchase" : ""}.` };
 }
 
@@ -177,7 +185,7 @@ export function listFactoryMarketplaceWallets(now = Date.now()): Record<string, 
   return loadFactoryBatches().flatMap((batch) => batch.profiles).flatMap((profile) => {
     const readiness = factoryReadiness(profile, now);
     const usageCount = factoryUsage(profile.address).length;
-    return readiness.ready ? [{ address: profile.address, name: `${profile.tier} ${profile.cohort}`, group: "Factory", source: "factory", cohort: profile.cohort, tier: profile.tier, ageDays: readiness.ageDays, completedActions: readiness.completedActions, usageCount }] : [];
+    return readiness.ready ? [{ address: profile.address, name: profile.persona, group: "Factory", source: "factory", cohort: profile.cohort, tier: profile.tier, persona: profile.persona, ageDays: readiness.ageDays, completedActions: readiness.completedActions, usageCount }] : [];
   });
 }
 
