@@ -89,6 +89,15 @@ export async function main(): Promise<void> {
 
   for (const wallet of wallets) {
     const address = wallet.publicKey.toBase58();
+    const existingActions = state[address];
+    if (existingActions && !existingActions.some((action) => !action.done && action.dueTs <= now)) continue;
+    let balance = 0;
+    try {
+      balance = await connection.getBalance(wallet.publicKey, "confirmed");
+    } catch {
+      continue;
+    }
+    if (balance < 5_000) continue;
     if (!state[address]) {
       state[address] = planWallet();
       console.log(`planned ${state[address].length} warm-up action(s) for ${address}`);
@@ -96,16 +105,19 @@ export async function main(): Promise<void> {
 
     for (const action of state[address]) {
       if (action.done || action.dueTs > now) continue;
+      const transferAmount = action.type === "dust"
+        ? action.amount + await connection.getMinimumBalanceForRentExemption(0)
+        : action.amount;
+      const requiredSol = action.type === "swap" && action.direction === "sell" ? 0 : transferAmount;
+      if (balance < requiredSol + 5_000) continue;
       try {
         if (action.type === "swap") {
           action.signature = await jupiterSwap(wallet, action.amount, action.direction);
         } else {
-          const amount = action.type === "dust"
-            ? action.amount + await connection.getMinimumBalanceForRentExemption(0)
-            : action.amount;
-          action.signature = await transfer(wallet, new PublicKey(action.to ?? randomAddress()), amount);
+          action.signature = await transfer(wallet, new PublicKey(action.to ?? randomAddress()), transferAmount);
         }
         action.done = true;
+        balance = Math.max(0, balance - requiredSol - 5_000);
         console.log(`  ${address}  ${action.type}  ok  ${action.signature}`);
       } catch (err) {
         console.log(`  ${address}  ${action.type}  failed: ${err instanceof Error ? err.message : err}`);
