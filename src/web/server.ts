@@ -580,9 +580,14 @@ export function main(): void {
   });
   const scheduler = setInterval(() => { void runDueAutomations(); }, 5_000);
   scheduler.unref();
+  let factoryWorkerRunning = false;
   const factoryScheduler = setInterval(() => {
-    void fundFactoryBatch().catch((error) => console.error(`Factory funding: ${error instanceof Error ? error.message : error}`));
-    void processWarmQueue().catch((error) => console.error(`Factory warm-up: ${error instanceof Error ? error.message : error}`));
+    if (factoryWorkerRunning) return;
+    factoryWorkerRunning = true;
+    void (async () => {
+      await fundFactoryBatch().catch((error) => console.error(`Factory funding: ${error instanceof Error ? error.message : error}`));
+      await processWarmQueue().catch((error) => console.error(`Factory warm-up: ${error instanceof Error ? error.message : error}`));
+    })().finally(() => { factoryWorkerRunning = false; });
   }, 60_000);
   factoryScheduler.unref();
 }
