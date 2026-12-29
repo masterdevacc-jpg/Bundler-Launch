@@ -105,8 +105,9 @@ export async function main(): Promise<void> {
 
     for (const action of state[address]) {
       if (action.done || action.dueTs > now) continue;
-      const transferAmount = action.type === "dust"
-        ? action.amount + await connection.getMinimumBalanceForRentExemption(0)
+      const rentMinimum = action.type === "swap" ? 0 : await connection.getMinimumBalanceForRentExemption(0);
+      const transferAmount = action.type === "dust" || action.amount < rentMinimum
+        ? action.amount + rentMinimum
         : action.amount;
       const requiredSol = action.type === "swap" && action.direction === "sell" ? 0 : transferAmount;
       if (balance < requiredSol + 5_000) continue;
