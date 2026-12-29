@@ -14,7 +14,7 @@ Validated against Husher's public documentation and Swagger reference on 2026-12
 - `HUSHER_PARTNER_APPROVED=true`: set only after Commercial/Partner approval is granted for this application.
 - `HUSHER_BASE_URL`: optional test override; production defaults to `https://api.husher.net`.
 
-Requests fail closed when either the key or explicit partner approval is absent. No key is sent to the browser.
+Requests fail closed when either the key or explicit partner approval is absent. No key is sent to the browser. On 2026-12-29 an active key and a successfully created external user still received HTTP 403 `API_KEY_INVALID` on standard/private/multi order creation, confirming that Commercial/Partner order access is a separate requirement from key activation and external-user creation.
 
 ## Marketplace limitation
 

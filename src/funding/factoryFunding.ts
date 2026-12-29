@@ -77,6 +77,7 @@ export async function fundFactoryBatch(now = Date.now(), options: FundingOptions
     const created = await distributionFund({
       send: "SOL", sendNetwork: "SOL", receive: "SOL", receiveNetwork: "SOL",
       totalAmount: Number(totalLamports) / 1_000_000_000,
+      externalUserId: process.env.HUSHER_EXTERNAL_USER_ID?.trim() || "bundler-factory",
       recipients,
     });
     const data = created.data && typeof created.data === "object" ? created.data as Record<string, unknown> : {};
