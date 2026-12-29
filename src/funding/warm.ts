@@ -1,13 +1,13 @@
 import "dotenv/config";
 import { pathToFileURL } from "node:url";
 import { Keypair, PublicKey, SystemProgram, Transaction, VersionedTransaction, sendAndConfirmTransaction } from "@solana/web3.js";
+import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { connection } from "../rpc/connection.ts";
 import { launchWallets } from "./targets.ts";
-import { DAY_MS, loadWarmState, planWallet, saveWarmState, walletWarmActions } from "./warmPlanning.ts";
+import { DAY_MS, loadWarmState, planWallet, saveWarmState, USDC_MINT, walletWarmActions } from "./warmPlanning.ts";
 import { loadFactoryKeypairs, loadFactoryWarmActions } from "./factory.ts";
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
-const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const JUP_QUOTE = "https://lite-api.jup.ag/swap/v1/quote";
 const JUP_SWAP = "https://lite-api.jup.ag/swap/v1/swap";
 
@@ -56,10 +56,17 @@ async function transfer(wallet: Keypair, to: PublicKey, lamports: number): Promi
   return sendAndConfirmTransaction(connection, tx, [wallet], { commitment: "confirmed" });
 }
 
-async function jupiterSwap(wallet: Keypair, lamports: number, direction: "buy" | "sell" = "buy"): Promise<string> {
-  const inputMint = direction === "sell" ? USDC_MINT : SOL_MINT;
-  const outputMint = direction === "sell" ? SOL_MINT : USDC_MINT;
-  const quoteRes = await fetch(`${JUP_QUOTE}?inputMint=${inputMint}&outputMint=${outputMint}&amount=${lamports}&slippageBps=100&restrictIntermediateTokens=true`);
+async function jupiterSwap(wallet: Keypair, lamports: number, direction: "buy" | "sell" = "buy", mint = USDC_MINT): Promise<string> {
+  let amount = lamports;
+  if (direction === "sell") {
+    const tokenAccount = getAssociatedTokenAddressSync(new PublicKey(mint), wallet.publicKey);
+    const balance = BigInt((await connection.getTokenAccountBalance(tokenAccount, "confirmed")).value.amount);
+    amount = Number(balance * BigInt(lamports) / 8_000_000n);
+    if (amount <= 0) throw new Error("No retained token balance is available for this sale.");
+  }
+  const inputMint = direction === "sell" ? mint : SOL_MINT;
+  const outputMint = direction === "sell" ? SOL_MINT : mint;
+  const quoteRes = await fetch(`${JUP_QUOTE}?inputMint=${inputMint}&outputMint=${outputMint}&amount=${amount}&slippageBps=100&restrictIntermediateTokens=true`);
   if (!quoteRes.ok) throw new Error(`Jupiter quote failed (HTTP ${quoteRes.status})`);
   const quote = await quoteRes.json();
   const swapRes = await fetch(JUP_SWAP, {
@@ -113,7 +120,7 @@ export async function main(): Promise<void> {
       if (balance < requiredSol + 5_000) continue;
       try {
         if (action.type === "swap") {
-          action.signature = await jupiterSwap(wallet, action.amount, action.direction);
+          action.signature = await jupiterSwap(wallet, action.amount, action.direction, action.mint);
         } else {
           action.signature = await transfer(wallet, new PublicKey(action.to ?? randomAddress()), transferAmount);
         }

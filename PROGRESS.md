@@ -68,6 +68,7 @@
 - Built the proprietary wallet factory with mixed tiers/cohorts, minimum viable funding, 30-minute staggered hops, encrypted inventory, warm-worker integration, reusable exports with usage history, marketplace, and Connections UI. All 55 tests pass. The first production batch is now 20 wallets.
 
 - Added trader-persona activity recipes and scheduled locked-rate ChangeNOW SOL→SOL funding, avoiding linked treasury-to-wallet hops. The gross 0.088 SOL order covers each wallet's warm-up plan after the exchange fee. Husher multi-exchange remains available via `FUNDING_PROVIDER=multi`.
+- Activated all seven formerly funding-only wallets with mixed trading personas. Diversified pending token activity across USDC/USDT, BONK/WIF, and JUP/RAY by persona; each wallet retains a single token route and sells from its retained balance.
 - Created the actual encrypted 20-wallet batch locally (`548009bf-1651-4ed7-a27c-a6ef4d8470f6`): 7 ready-soon, 7 established, 6 vintage; 7 funding-only, 7 active, 6 holder. All 20 recipients are now privately funded through ChangeNOW, and abandoned-route USDT remainders were recovered to SOL.
 
 ## In progress

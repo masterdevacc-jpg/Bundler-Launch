@@ -63,7 +63,7 @@ export function saveFactoryBatch(batch: FactoryBatch): void {
 export function factoryProfiles(count = FACTORY_BATCH_SIZE, now = Date.now()): Pick<FactoryProfile, "cohort" | "tier" | "persona" | "fundingAt">[] {
   if (!Number.isInteger(count) || count < 1 || count > 500) throw new Error("Factory batch size must be between 1 and 500.");
   const cohorts: FactoryCohort[] = ["readySoon", "established", "vintage"];
-  const tiers: FactoryTier[] = ["fundingOnly", "active", "holder"];
+  const tiers: FactoryTier[] = ["active", "active", "holder"];
   return Array.from({ length: count }, (_, index) => {
     const tier = tiers[index % tiers.length];
     const personas: TraderPersona[] = tier === "fundingOnly" ? ["Organic Trader"] : tier === "active" ? ["Organic Trader", "Memecoin Degen"] : ["Memecoin Degen", "DeFi Farmer"];
@@ -86,7 +86,7 @@ export function createFactoryBatch(count = FACTORY_BATCH_SIZE): FactoryBatch {
   const now = Date.now();
   const profiles = factoryProfiles(count, now);
   const keypairs = profiles.map(() => Keypair.generate());
-  const plannedActions = profiles.map((profile) => profile.tier === "fundingOnly" ? [] : planPersonaWallet(profile.persona));
+  const plannedActions = profiles.map((profile, index) => planPersonaWallet(profile.persona, keypairs[index].publicKey.toBase58()));
   const batch: FactoryBatch = {
     id: randomUUID(),
     createdAt: now,

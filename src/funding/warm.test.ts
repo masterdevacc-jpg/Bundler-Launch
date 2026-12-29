@@ -1,8 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { planWallet } from "./warm.ts";
+import { personaTokenMint, planPersonaWallet } from "./warmPlanning.ts";
 
 const DAY_MS = 86_400_000;
+
+test("trader personas use distinct token routes and retain one mint per wallet", () => {
+  for (const persona of ["Organic Trader", "Memecoin Degen", "DeFi Farmer"] as const) {
+    assert.notEqual(personaTokenMint(persona, "a"), personaTokenMint(persona, "b"));
+    const actions = planPersonaWallet(persona, "b");
+    const swaps = actions.filter((action) => action.type === "swap");
+    assert.ok(swaps.length > 0);
+    assert.ok(swaps.every((action) => action.mint === personaTokenMint(persona, "b")));
+  }
+});
 
 test("proprietary warmer schedules varied persistent activity within safe bounds", () => {
   for (let sample = 0; sample < 200; sample++) {

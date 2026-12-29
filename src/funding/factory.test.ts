@@ -36,8 +36,8 @@ test("factory profiles mix 100 wallets across tiers and cohorts with 30-minute f
   assert.equal(profiles.filter((profile) => profile.cohort === "readySoon").length, 34);
   assert.equal(profiles.filter((profile) => profile.cohort === "established").length, 33);
   assert.equal(profiles.filter((profile) => profile.cohort === "vintage").length, 33);
-  assert.equal(profiles.filter((profile) => profile.tier === "fundingOnly").length, 34);
-  assert.equal(profiles.filter((profile) => profile.tier === "active").length, 33);
+  assert.equal(profiles.filter((profile) => profile.tier === "fundingOnly").length, 0);
+  assert.equal(profiles.filter((profile) => profile.tier === "active").length, 67);
   assert.equal(profiles.filter((profile) => profile.tier === "holder").length, 33);
   assert.equal(profiles[1].fundingAt - profiles[0].fundingAt, FACTORY_FUNDING_GAP_MS);
   assert.equal(profiles[99].fundingAt - profiles[0].fundingAt, 99 * FACTORY_FUNDING_GAP_MS);
@@ -58,17 +58,13 @@ test("factory creates 20 encrypted wallets with minimum viable funding and resum
   assert.equal(status.fundingGapMinutes, 30);
   const actions = loadFactoryWarmActions();
   for (const profile of batch.profiles) {
-    if (profile.tier === "fundingOnly") {
-      assert.equal(actions[profile.address].length, 0);
-      assert.equal(profile.fundingLamports, "2000000");
-    } else {
-      assert.ok(actions[profile.address].length >= 3 && actions[profile.address].length <= 13);
-      const swaps = actions[profile.address].filter((action) => action.type === "swap");
-      const expectedSwaps = profile.persona === "Organic Trader" ? 1 : profile.persona === "Memecoin Degen" ? 4 : 2;
-      assert.equal(swaps.length, expectedSwaps);
-      assert.equal(swaps[swaps.length - 1].direction, "buy");
-      assert.ok(BigInt(profile.fundingLamports) >= fundingForActions(actions[profile.address]));
-    }
+    assert.ok(actions[profile.address].length >= 3 && actions[profile.address].length <= 13);
+    const swaps = actions[profile.address].filter((action) => action.type === "swap");
+    const expectedSwaps = profile.persona === "Organic Trader" ? 1 : profile.persona === "Memecoin Degen" ? 4 : 2;
+    assert.equal(swaps.length, expectedSwaps);
+    assert.equal(swaps[swaps.length - 1].direction, "buy");
+    assert.ok(swaps.every((action) => typeof action.mint === "string" && action.mint.length > 0));
+    assert.ok(BigInt(profile.fundingLamports) >= fundingForActions(actions[profile.address]));
   }
 });
 
@@ -212,6 +208,7 @@ test("ChangeNOW funding retries a moving minimum with the quoted deposit amount"
 test("ready factory wallets can be exported repeatedly with usage history", (t) => {
   isolate(t);
   const batch = createFactoryBatch(1);
+  batch.profiles[0].tier = "fundingOnly";
   batch.profiles[0].fundedSignature = "funded";
   batch.profiles[0].fundingAt = Date.now() - 2 * 86_400_000;
   saveFactoryBatch(batch);
@@ -227,7 +224,7 @@ test("funding-only inventory matures after one day and reusable cohort rules rem
   isolate(t);
   const now = Date.now();
   const [profile] = factoryProfiles(1, now);
-  const full = { ...profile, address: "wallet", fundingLamports: "2000000", fundedSignature: "funded", fundingOrderId: null, fundingReturnOrderId: null, fundingDepositSignature: null, fundingReturnDepositSignature: null };
+  const full = { ...profile, tier: "fundingOnly" as const, address: "wallet", fundingLamports: "2000000", fundedSignature: "funded", fundingOrderId: null, fundingReturnOrderId: null, fundingDepositSignature: null, fundingReturnDepositSignature: null };
   assert.equal(factoryReadiness(full, now).ready, false);
   assert.equal(factoryReadiness(full, now + 86_400_000).ready, true);
   assert.equal(listFactoryMarketplaceWallets(now + 86_400_000).length, 0);

@@ -9,6 +9,12 @@ const MIN_DAYS = 4;
 const MAX_DAYS = 14;
 
 export type ActionType = "sol-transfer" | "dust" | "swap";
+export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const PERSONA_TOKEN_MINTS: Record<TraderPersona, string[]> = {
+  "Organic Trader": [USDC_MINT, "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"],
+  "Memecoin Degen": ["DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"],
+  "DeFi Farmer": ["JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R"],
+};
 export type WarmAction = {
   id: string;
   type: ActionType;
@@ -16,6 +22,7 @@ export type WarmAction = {
   amount: number;
   to?: string;
   direction?: "buy" | "sell";
+  mint?: string;
   done: boolean;
   signature?: string;
 };
@@ -53,11 +60,21 @@ function randomAddress(): string {
 /** 3-10 actions: the first batch is due now, the rest stay spread over a 4-14 day window. */
 export type TraderPersona = "Organic Trader" | "Memecoin Degen" | "DeFi Farmer";
 
-export function planPersonaWallet(persona: TraderPersona): WarmAction[] {
+export function personaTokenMint(persona: TraderPersona, seed: string): string {
+  const mints = PERSONA_TOKEN_MINTS[persona];
+  const hash = Array.from(seed).reduce((sum, character) => sum + character.charCodeAt(0), 0);
+  return mints[hash % mints.length];
+}
+
+export function planPersonaWallet(persona: TraderPersona, tokenSeed = ""): WarmAction[] {
   const actions = planWallet();
+  const mint = personaTokenMint(persona, tokenSeed);
   const targetSwaps = persona === "Organic Trader" ? 1 : persona === "Memecoin Degen" ? 4 : 2;
   const existingSwaps = actions.filter((action) => action.type === "swap").length;
-  for (const action of actions) if (action.type === "swap") action.direction = "buy";
+  for (const action of actions) if (action.type === "swap") {
+    action.direction = "buy";
+    action.mint = mint;
+  }
   for (let index = existingSwaps; index < targetSwaps; index++) {
     const dueTs = Date.now() + Math.floor(Math.random() * 14 * DAY_MS);
     actions.push({
@@ -66,6 +83,7 @@ export function planPersonaWallet(persona: TraderPersona): WarmAction[] {
       dueTs,
       amount: randInt(2_000_000, 8_000_000),
       direction: index % 2 === 0 ? "sell" : "buy",
+      mint,
       done: false,
     });
   }
