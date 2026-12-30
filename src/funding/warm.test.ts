@@ -28,7 +28,7 @@ test("proprietary warmer schedules varied persistent activity within safe bounds
       if (index < firstBatch) assert.ok(action.dueTs >= before && action.dueTs <= after);
       else {
         assert.ok(action.dueTs >= before, "later activity is not scheduled in the past");
-        assert.ok(action.dueTs <= after + 14 * DAY_MS, "later activity stays within the randomized four-to-fourteen-day window");
+        assert.ok(action.dueTs <= after + 3 * DAY_MS, "later activity stays within the maximum three-day window");
       }
       if (action.type === "swap") assert.ok(action.amount >= 2_000_000 && action.amount <= 8_000_000);
       if (action.type === "dust") assert.ok(action.amount >= 1_000 && action.amount <= 50_000);

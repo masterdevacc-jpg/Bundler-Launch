@@ -3,7 +3,7 @@
 ## User-selected production profile
 
 - Initial batch: **20 Solana wallets**.
-- Age cohorts: ready-soon, 4–14 days, and 30+ days.
+- Warm-up schedules complete within three days; separate age cohorts remain ready-soon, established, and 30-day vintage.
 - Funding: minimum viable amount calculated from each wallet's planned activity plus a small launch reserve, not a flat 0.02–0.05 SOL.
 - Storage: AES-256-GCM encrypted internal inventory with controlled export.
 - Usage: reusable wallets, with usage history rather than one-time removal on export.

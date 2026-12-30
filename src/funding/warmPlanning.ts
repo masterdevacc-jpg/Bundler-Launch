@@ -5,8 +5,8 @@ import { Keypair } from "@solana/web3.js";
 export const DAY_MS = 86_400_000;
 const MIN_ACTIONS = 3;
 const MAX_ACTIONS = 10;
-const MIN_DAYS = 4;
-const MAX_DAYS = 14;
+const MIN_DAYS = 3;
+const MAX_DAYS = 3;
 
 export type ActionType = "sol-transfer" | "dust" | "swap";
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -57,7 +57,7 @@ function randomAddress(): string {
   return Keypair.generate().publicKey.toBase58();
 }
 
-/** 3-10 actions: the first batch is due now, the rest stay spread over a 4-14 day window. */
+/** 3-10 actions: the first batch is due now, the rest stay spread over a maximum three-day window. */
 export type TraderPersona = "Organic Trader" | "Memecoin Degen" | "DeFi Farmer";
 
 export function personaTokenMint(persona: TraderPersona, seed: string): string {
@@ -76,7 +76,7 @@ export function planPersonaWallet(persona: TraderPersona, tokenSeed = ""): WarmA
     action.mint = mint;
   }
   for (let index = existingSwaps; index < targetSwaps; index++) {
-    const dueTs = Date.now() + Math.floor(Math.random() * 14 * DAY_MS);
+    const dueTs = Date.now() + Math.floor(Math.random() * 3 * DAY_MS);
     actions.push({
       id: `${dueTs}-swap-persona-${index}`,
       type: "swap",

@@ -12,7 +12,7 @@ When they conflict, report the conflict and ask. Never silently trade one off.
 - Block 0 holds only the create plus at most block0Buyers buyers. Everything else goes in the ladder.
 - Ladder: blocks 1-4, tip at the 95th percentile of the live Jito tip floor, every tx its own fee payer, all jittered.
 - Funding: treasury to a single-use hop to the target. Never a shared funder. Non-round amounts, plus or minus 8%.
-- Warm-up: 3-10 prior transactions per wallet spread over 4-14 days, first batch immediate.
+- Warm-up: 3-10 prior transactions per wallet spread over a maximum of three days, first batch immediate.
 - Tip accounts rotate every bundle. Tip amounts jitter 15%. Compute units and priority fees jitter per tx.
 - Never more than 3 buyers in one bundle. Overflow into a second bundle for the same slot.
 - The auditor must pass before any launch. Any funder feeding more than one target blocks it.

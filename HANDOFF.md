@@ -76,7 +76,7 @@ Husher requirements:
 
 - `src/wallet/registry.ts` supports product-wallet create/import/name/group/export and marketplace claims.
 - `src/wallet/secrets.ts` encrypts engine and product secrets with AES-256-GCM and transparently migrates plaintext records.
-- `src/funding/warm.ts` schedules 3–10 actions over a randomized 4–14 day window with resumable state.
+- `src/funding/warm.ts` schedules 3–10 actions over a randomized maximum three-day window with resumable state.
 - `src/automation/policy.ts`, `store.ts`, and `engine.ts` implement persistent AutoBuy, AutoSell, alternating volume, and Sniper Guard jobs with DCA repeats, start delays, end conditions, market-cap bounds, slippage, wallet selection/whitelists, counter-trading, and pause/resume/cancel.
 - `src/trading/exit.ts` implements 50%/100% exits, randomized staggered group exits, and immediate all-wallet nuke jobs.
 - `src/automation/analytics.ts` derives strategy/wallet/token metrics and recent activity.
